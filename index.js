@@ -22,7 +22,7 @@ const find = selector=>root.querySelector(selector);
 const cache=new Map(), blocked=new Set(), drafts=new Map();
 const height=69;
 function save(){context().saveSettingsDebounced()}
-function notify(message){const el=find('#notice');if(el&&panel.open)el.textContent=message;else toastr.info(esc(message))}
+function notify(message){const el=find('#notice');if(el&&panelVisible())el.textContent=message;else toastr.info(esc(message))}
 function report(e){notify('처리하지 못했어요. '+(e?.message||'다시 시도해 주세요.'))}
 function database(){
  if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{
@@ -153,27 +153,33 @@ function invalidate(id){picked.delete(id);delete library().locations[id];delete 
  const s=settings();delete s.favorites[id];delete s.recent[id];
  for(const k in s.last)if(s.last[k]===id)delete s.last[k];
  save();updateFace();
- if(panel.open&&active===id&&screen!=='list')openList();
+ if(panelVisible()&&active===id&&screen!=='list')openList();
  else if(screen==='list'){rows=rows.filter(r=>r.id!==id);filter(false)}
 }
 function header(title,back=true){
  return `<header>${back?btn('list',icon('arrow-left'),'icon','목록'):''}<b>${back?'':shirt}${esc(title)}</b>${btn('close',icon('x'),'icon','닫기')}</header><small id="notice" role="status"></small>`;
 }
+function panelVisible(){return panel.hasAttribute('popover')?panel.matches(':popover-open'):!panel.hidden}
 function setScreen(mode,html){clearTranslation();
  epoch++;screen=mode;panel.innerHTML=html;panel.scrollTop=0;
- if(!panel.open)panel.show();
+ if(!panelVisible()){
+ if(panel.hasAttribute('popover'))panel.showPopover();
+ else panel.hidden=false;
+ }
  position();
 }
 function position(){
  const rect=(host.style.display==='none'?document.querySelector('#leftSendForm'):face).getBoundingClientRect(),w=window.visualViewport;
- const left=Math.max(8,Math.min(rect.left-6,(w?.width||innerWidth)-panel.offsetWidth-8));
- panel.style.left=left+'px';
- const base=Math.min(rect.top-8,(w?.height||innerHeight)+(w?.offsetTop||0)-10);
- panel.style.bottom=Math.max(8,innerHeight-base)+'px';
- panel.style.maxHeight=Math.max(145,base-(w?.offsetTop||0)-10)+'px';
+ const x=w?.offsetLeft||0,y=w?.offsetTop||0,width=w?.width||innerWidth,height=w?.height||innerHeight;
+ panel.style.maxWidth=Math.max(1,width-16)+'px';
+ panel.style.left=Math.max(x+8,Math.min(rect.left-6,x+width-panel.offsetWidth-8))+'px';
+ const base=Math.min(rect.top-8,y+height-8);
+ const above=base-y>=Math.min(240,height*.55);
+ panel.style.bottom=(above?innerHeight-base:innerHeight-y-height+8)+'px';
+ panel.style.maxHeight=Math.max(1,above?base-y-8:height-16)+'px';
 }
 function stash(){if(screen==='edit'&&find('#draft')&&editing)drafts.set(editing.id,{name:find('#name').value,text:find('#draft').value})}
-function close(){clearTranslation();stash();panel.close();screen='';epoch++}
+function close(){clearTranslation();stash();if(panel.hasAttribute('popover')){if(panelVisible())panel.hidePopover()}else panel.hidden=true;screen='';epoch++}
 let folder='',bulk=false,focusGroup='',autoTurn=0;
 const expanded=new Set(),picked=new Set(),sizes=new Map();
 function library(){
@@ -568,7 +574,7 @@ async function action(button){
  if(a==='translate'){await translate();return}
  if(a==='cancel'){form.close();return}
  if(a==='close'){close();return}
- if(a==='toggle'){if(panel.open)close();else openList();return}
+ if(a==='toggle'){if(panelVisible())close();else openList();return}
  if(a==='list'){openList();return}
  if(changing)return;
  if(id&&blocked.has(id)&&screen!=='bin'){openList();return}
@@ -626,15 +632,14 @@ function introduction(name,title,text){
 function installMenu(){
  const box=document.querySelector('#extensions_settings2')||document.querySelector('#extensions_settings');
  const menu=document.querySelector('#extensionsMenu');
- const show=()=>{if(!panel.open)openList();else if(screen!=='list')openList()};
+ const show=()=>{if(!panelVisible())openList();else if(screen!=='list')openList()};
  if(box){
  const section=document.createElement('div');
  section.id='persona-closet-settings';section.className='extension_container';
- section.innerHTML=`<details style="padding:8px 4px"><summary style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600">${shirt}페르소나 클로젯 ${icon('chevron-down')}</summary><div style="display:grid;gap:8px;padding:12px 0"><label class="checkbox_label"><input type="checkbox" name="showFace">입력창에 얼굴 표시</label><label class="checkbox_label"><input type="checkbox" name="autoSelect">캐릭터별 마지막 페르소나 자동 전환</label><button type="button" class="menu_button" style="width:100%">페르소나 클로젯 열기</button></div></details>`;
- for(const svg of section.querySelectorAll('svg'))svg.style.cssText='width:18px;height:18px;flex:none';
+ section.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>👕 페르소나 클로젯</b></div><div class="inline-drawer-content"><div style="display:grid;gap:8px;padding:6px 0"><label class="checkbox_label"><input type="checkbox" name="showFace">입력창에 얼굴 표시</label><label class="checkbox_label"><input type="checkbox" name="autoSelect">캐릭터별 마지막 페르소나 자동 전환</label><button type="button" class="menu_button" style="width:100%">페르소나 클로젯 열기</button></div></div></div>`;
  for(const control of section.querySelectorAll('input')){
  control.checked=settings()[control.name]!==false;
- control.onchange=()=>{settings()[control.name]=control.checked;host.style.display=settings().showFace===false?'none':'';save();if(panel.open)position()};
+ control.onchange=()=>{settings()[control.name]=control.checked;host.style.display=settings().showFace===false?'none':'';save();if(panelVisible())position()};
  }
  section.querySelector('button').onclick=show;box.append(section);
  }
@@ -654,8 +659,11 @@ function mount(){
  }
  host=document.createElement('persona-closet');host.id='persona-closet';left.append(host);
  const bodyHost=document.createElement('persona-closet-panel');document.body.append(bodyHost);root=bodyHost.attachShadow({mode:'open'});
- root.innerHTML=`<style>${css}.folders{display:flex;gap:7px;margin:7px 0;align-items:center}.folders select{background:#fffc;border-radius:11px;height:34px;min-width:0;flex:1;font-size:13px;padding:0 7px}.bookOpt{display:block;margin-top:8px;font-size:13px}#translation{margin-top:9px}#translation pre[hidden]{display:none}#translation pre{background:#e0edf4;color:#254152}#translation .translationRow{display:flex;gap:7px}#translation select{flex:1;min-width:0;border-radius:11px;background:#fffc;padding:0 10px;font-size:13px}#translation button{height:40px;padding:0 15px}#panel header b{display:flex;align-items:center;gap:7px}#panel header b svg{flex:none;width:19px;height:19px}#panel:has(#draft){--space:9px}#panel:has(#draft)>:is(#name,#draft,.wide,.tools,.primary,#changes:not(:empty),#warning:not(:empty)){margin:var(--space) 0 0;width:100%}#name,#draft{display:block}#panel:has(#draft) .tools{display:grid;grid-template-columns:1fr;gap:7px}#panel:has(#draft) .tools button,#panel:has(#draft) .wide{display:flex;align-items:center;justify-content:center;min-height:40px;padding:0 4px;line-height:1.35;font-size:13px;font-weight:500;text-align:center;gap:6px}#panel:has(#draft) .wide svg{display:block;width:16px;height:16px}#panel:has(#draft) .tools button{white-space:nowrap}#warning:empty,#changes:empty,.pick small:empty{display:none}#panel:has(#draft) #notice{margin:4px 0 0}#panel:has(#draft) #changes .wide{margin-top:9px}#ask>label{display:grid;gap:6px}#ask>label>*{margin:0}#ask select{height:42px}</style>${btn('toggle',icon('users'),'face','페르소나 클로젯')}<dialog id="panel" aria-label="페르소나 클로젯"></dialog><dialog id="ask" aria-label="AI 제안"></dialog>`;
- face=find('.face');const anchor=host.attachShadow({mode:'open'});anchor.innerHTML='<style>'+css+'</style>';anchor.append(face);face.onclick=()=>action(face).catch(report);panel=find('#panel');updateFace();installMenu();
+ root.innerHTML=`<style>${css}.folders{display:flex;gap:7px;margin:7px 0;align-items:center}.folders select{background:#fffc;border-radius:11px;height:34px;min-width:0;flex:1;font-size:13px;padding:0 7px}.bookOpt{display:block;margin-top:8px;font-size:13px}#translation{margin-top:9px}#translation pre[hidden]{display:none}#translation pre{background:#e0edf4;color:#254152}#translation .translationRow{display:flex;gap:7px}#translation select{flex:1;min-width:0;border-radius:11px;background:#fffc;padding:0 10px;font-size:13px}#translation button{height:40px;padding:0 15px}#panel header b{display:flex;align-items:center;gap:7px}#panel header b svg{flex:none;width:19px;height:19px}#panel:has(#draft){--space:9px}#panel:has(#draft)>:is(#name,#draft,.wide,.tools,.primary,#changes:not(:empty),#warning:not(:empty)){margin:var(--space) 0 0;width:100%}#name,#draft{display:block}#panel:has(#draft) .tools{display:grid;grid-template-columns:1fr;gap:7px}#panel:has(#draft) .tools button,#panel:has(#draft) .wide{display:flex;align-items:center;justify-content:center;min-height:40px;padding:0 4px;line-height:1.35;font-size:13px;font-weight:500;text-align:center;gap:6px}#panel:has(#draft) .wide svg{display:block;width:16px;height:16px}#panel:has(#draft) .tools button{white-space:nowrap}#warning:empty,#changes:empty,.pick small:empty{display:none}#panel:has(#draft) #notice{margin:4px 0 0}#panel:has(#draft) #changes .wide{margin-top:9px}#ask>label{display:grid;gap:6px}#ask>label>*{margin:0}#ask select{height:42px}</style>${btn('toggle',icon('users'),'face','페르소나 클로젯')}<div id="panel" role="dialog" hidden aria-label="페르소나 클로젯"></div><dialog id="ask" aria-label="AI 제안"></dialog>`;
+ face=find('.face');const anchor=host.attachShadow({mode:'open'});anchor.innerHTML='<style>'+css+'</style>';anchor.append(face);panel=find('#panel');
+ if(typeof panel.showPopover==='function'){panel.setAttribute('popover','manual');panel.hidden=false}
+ host.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();action(face).catch(report)});
+ updateFace();installMenu();
  root.addEventListener('click',e=>{const b=e.target.closest('button');if(b){e.preventDefault();action(b).catch(report)}});
  root.addEventListener('input',e=>{
  if(e.target.id==='search'){query=e.target.value;cancelAnimationFrame(loading);loading=requestAnimationFrame(()=>filter())}
@@ -672,8 +680,8 @@ function mount(){
  }
  });
  root.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape'&&!find('#ask').open)close()});
- document.addEventListener('pointerdown',e=>{if(panel.open&&!find('#ask').open&&!e.composedPath().includes(host)&&!e.composedPath().includes(bodyHost))close()},true);
- const reposition=()=>{if(panel.open){position();schedule()}};
+ document.addEventListener('pointerdown',e=>{if(panelVisible()&&!find('#ask').open&&!e.composedPath().includes(host)&&!e.composedPath().includes(bodyHost))close()},true);
+ const reposition=()=>{if(panelVisible()){position();schedule()}};
  window.addEventListener('resize',reposition);window.visualViewport?.addEventListener('resize',reposition);
  new ResizeObserver(reposition).observe(host);
  const listen=(name,cb)=>{if(events[name])ctx.eventSource.on(events[name],cb)};
