@@ -1,0 +1,10 @@
+{
+  "display_name": "Persona Closet",
+  "loading_order": 99,
+  "dependencies": [],
+  "js": "index.js",
+  "author": "Persona Closet",
+  "version": "1.0.0",
+  "minimum_client_version": "1.20.1",
+  "auto_update": false
+}
