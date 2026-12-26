@@ -305,10 +305,10 @@ function grouped(list){
 
  const output=[];
  for(const [k,group] of groups){
- const first=group[0];output.push(first);
+ const first=group.length>1?group.find(r=>r.id===P.user_avatar)||group[0]:group[0];output.push(first);
  if(group.length>1){
  sizes.set(first.id,group.length);
- if(expanded.has(k))output.push(...group.slice(1));
+ if(expanded.has(k))output.push(...group.filter(r=>r!==first));
  }
  }
  return output;
@@ -405,7 +405,7 @@ function updateSelection(count){
  find('[data-action=move]').disabled=find('[data-action=split]').disabled=!picked.size;
  find('[data-action=join]').disabled=picked.size<2;
  }
- notify(bulk?picked.size+'명 선택 · 이동할 페르소나를 눌러 주세요':count+'명 · 얼굴을 누르면 사진을 바꿀 수 있어요');
+ notify(bulk?picked.size+'명 선택 · 이동할 페르소나를 눌러 주세요':count+'명 · 길게 누르면 전체 설명을 볼 수 있어요');
 }
 function schedule(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;paint()})}
 const cardTemplates=new Map();
@@ -414,16 +414,16 @@ function createCard(){
  const el=document.createElement('div');
  const use=bulk?'pick':'use';
  el.innerHTML=btn(bulk?'pick':'photos','<img decoding="async" alt="">'+icon('check'),'avatar',bulk?'선택 전환':'사진 변경')+
- '<div class="identity"><div class="headline">'+btn(use,icon('star')+'<span></span>','pick')+
- (bulk?'':btn('quickMemo',icon('notebook-pen'),'memoBtn','메모 보기 및 편집'))+
- '<i class="char"></i><i class="book"></i></div><small></small></div>'+
- (bulk?btn('pick','','mark'):btn('copy',icon('copy'),'duplicate','복제')+btn('more',icon('ellipsis'),'icon','더보기'));
+ '<div class="identity"><div class="headline">'+(bulk?'':btn('fav',icon('star'),'starBtn','즐겨찾기'))+btn(use,'<span></span>','pick',bulk?'선택 전환':'전환 · 길게 누르거나 Shift+Enter로 전체 설명')+
+ (bulk?'':btn('quickMemo',icon('square-pen'),'memoBtn','메모 보기 및 편집')+btn('photos',icon('camera'),'photoBtn','사진 보관함'))+
+ '</div><small></small><div class="tags"><i class="char"></i><i class="book"></i></div></div>'+
+ (bulk?btn('pick','','mark'):btn('copy',icon('square-plus'),'duplicate','페르소나 복제'));
  cardTemplates.set(bulk,el);
  }
  const el=cardTemplates.get(bulk).cloneNode(true);
  const get=s=>el.querySelector(s);
- el.parts={img:get('img'),name:get('.pick span'),line:get('small'),char:get('.char'),book:get('.book'),memo:get('.memoBtn'),mark:get('.mark')};
- get('.identity').onclick=e=>{if(!e.target.closest('button'))get('.pick').click()};
+ el.parts={img:get('img'),star:get('.starBtn'),name:get('.pick span'),line:get('small'),char:get('.char'),book:get('.book'),memo:get('.memoBtn'),mark:get('.mark')};
+ el.onclick=e=>{if(!e.target.closest('button'))get('.pick').click()};
  return el;
 }
 function setTag(node,value){
@@ -449,6 +449,12 @@ function paint(){
  el.className='card'+(on?' on':'')+(el.favorite?' starred':'');el.style.top=i*height+'px';el.dataset.i=i;
  const src=ctx.getThumbnailUrl('persona',r.id);
  if(p.img.getAttribute('src')!==src)p.img.src=src;
+ if(p.star){
+ p.star.setAttribute('aria-pressed',String(el.favorite));
+ p.star.title=el.favorite?'즐겨찾기 해제':'즐겨찾기';
+ p.star.setAttribute('aria-label',r.name+' '+p.star.title);
+ }
+ p.name.parentElement.setAttribute('aria-label',r.name+(bulk?' 선택':' 전환'));
  p.name.textContent=r.name;p.line.textContent=p.line.title=r.line;
  setTag(p.char,r.chars);setTag(p.book,r.book);
  if(p.memo)p.memo.classList.toggle('written',!!s.notes[r.id]);
@@ -656,9 +662,47 @@ async function translate(){
  }catch{if(translator===controller){translationState(button,'languages','번역 보기');status.textContent='번역을 받지 못했어요. 프로필을 확인해 주세요.'}}
  finally{clearTimeout(timer);if(translator===controller)translator=null}
 }
+let returnScroll=0;
+function enableDetails(){
+ let hold=null,consumed=false;
+ function cancel(){if(hold)clearTimeout(hold.timer);hold=null}
+ function target(e){
+ const card=e.target.closest('.card');
+ const b=e.target.closest('button');
+ return !bulk&&screen==='list'&&card&&(!b||b.matches('.pick,.avatar'))?card:null;
+ }
+ root.addEventListener('pointerdown',e=>{
+ cancel();consumed=false;
+ const card=target(e);
+ if(!card||!e.isPrimary||e.button!==0||changing)return;
+ const id=card.rowData.id,top=find('#scroll').scrollTop;
+ hold={x:e.clientX,y:e.clientY,pointer:e.pointerId,timer:setTimeout(()=>{
+ hold=null;
+ if(!card.isConnected||card.rowData.id!==id||screen!=='list'||changing||blocked.has(id)||find('#scroll').scrollTop!==top)return;
+ consumed=true;details(id);
+ },500)};
+ });
+ window.addEventListener('pointermove',e=>{
+ if(hold&&hold.pointer===e.pointerId&&Math.hypot(e.clientX-hold.x,e.clientY-hold.y)>9)cancel();
+ },{passive:true,capture:true});
+ for(const type of ['pointerup','pointercancel','blur'])window.addEventListener(type,cancel,true);
+ root.addEventListener('contextmenu',e=>{if(target(e)||consumed)e.preventDefault()});
+ root.addEventListener('click',e=>{
+ if(consumed&&e.detail){e.preventDefault();e.stopImmediatePropagation();consumed=false}
+ },true);
+ root.addEventListener('keydown',e=>{
+ const card=target(e);
+ if(card&&e.key==='Enter'&&e.shiftKey&&!e.repeat&&!changing){
+ e.preventDefault();cancel();details(card.rowData.id);
+ }
+ });
+}
 function details(id){
+ if(screen==='list')returnScroll=find('#scroll').scrollTop;
  active=id;
- setScreen('details',header(nameOf(id))+'<div style="overflow-wrap:anywhere">'+esc(cache.get(id)?.line)+'</div>'+`<div class="tools">${btn('photos',icon('camera')+' 사진')}${btn('fav',icon('star')+(settings().favorites[id]?' 고정 해제':' 즐겨찾기'))}${btn('delete','삭제','danger')}</div><label id="memoLabel">메모<small>자동 저장 · AI에 보내지 않음</small><textarea rows="2" id="memo" placeholder="이 페르소나만의 메모">${esc(library().notes[id])}</textarea></label>${originInfo(id)}<pre>${esc(desc(id).description||'설명 없음')}</pre>${translationBox(desc(id).description)}${btn('use','사용하기','primary')}`);
+ const text=desc(id).description||'';
+ setScreen('details',header(nameOf(id))+'<pre class="fullText" tabindex="0">'+esc(text||'설명 없음')+'</pre>'+translationBox(text)+originInfo(id)+btn('use','사용하기','primary')+btn('delete',icon('trash')+' 페르소나 삭제','removePersona'));
+ find('.fullText').focus({preventScroll:true});
 }
 function edit(id){
  active=id;
@@ -1040,7 +1084,7 @@ async function action(button){
  if(a==='cancel'){form.close();return}
  if(a==='close'){close();return}
  if(a==='toggle'){if(panelVisible())close();else openList();return}
- if(a==='list'){openList();return}
+ if(a==='list'){const y=screen==='details'?returnScroll:0;openList();if(y){find('#scroll').scrollTop=y;paint()}return}
  if(changing)return;
  if(id&&blocked.has(id)&&screen!=='bin'){openList();return}
  changing=true;
@@ -1058,7 +1102,7 @@ async function action(button){
  case 'use':await select(id);close();break;
  case 'quickMemo':quickMemo(id);break;
  case 'finishMemo':find('#quickMemo').close();break;
- case 'more':details(id);break;
+ 
  case 'saveOrigin':{
  const s=library(),o={...s.origins[id]};
  for(const input of panel.querySelectorAll('[data-origin]'))o[input.dataset.origin]=input.value.trim();
@@ -1073,7 +1117,7 @@ async function action(button){
  case 'delete':await remove(id);break;
  case 'bin':await bin();break;
  case 'restore':case 'purge':await restore(button.closest('[data-ref]').dataset.ref,a==='purge');break;
- case 'fav':settings().favorites[id]=!settings().favorites[id];save();openList();break;
+ case 'fav':settings().favorites[id]=!settings().favorites[id];save();filter(false);break;
  case 'review':reviewProposal();break;
  case 'ask':ask(a);break;
  case 'generate':await generate();break;
@@ -1137,11 +1181,12 @@ function mount(){
  }
  host=document.createElement('persona-closet');host.id='persona-closet';left.append(host);
  const bodyHost=document.createElement('persona-closet-panel');document.body.append(bodyHost);root=bodyHost.attachShadow({mode:'open'});
- root.innerHTML=`<style>${css}.bookOpt{display:block;margin-top:8px;font-size:13px}#translation{margin-top:9px}#translation pre[hidden]{display:none}#translation pre{background:#e0edf4;color:#254152}#translation .translationRow{display:flex;gap:7px}#translation select{flex:1;min-width:0;border-radius:11px;background:#fffc;padding:0 10px;font-size:13px}#translation button{height:40px;width:40px;flex:none;background:#fff}#panel header b{display:flex;align-items:center;gap:7px}#panel header b svg{flex:none;width:19px;height:19px}#panel:has(#draft){--space:9px}#panel:has(#draft)>:is(#name,#draft,.wide,.tools,.primary,#changes:not(:empty),#warning:not(:empty)){margin:var(--space) 0 0;width:100%}#name,#draft{display:block}#panel:has(#draft) .tools{display:grid;grid-template-columns:1fr;gap:7px}#panel:has(#draft) .tools button,#panel:has(#draft) .wide{display:flex;align-items:center;justify-content:center;min-height:40px;padding:0 4px;line-height:1.35;font-size:13px;font-weight:500;text-align:center;gap:6px}#panel:has(#draft) .wide svg{display:block;width:16px;height:16px}#panel:has(#draft) .tools button{white-space:nowrap}#warning:empty,#changes:empty,.pick small:empty{display:none}#panel:has(#draft) #notice{margin:4px 0 0}#panel:has(#draft) #changes .wide{margin-top:9px}#ask>label{display:grid;gap:6px}#ask>label>*{margin:0}#ask select{height:42px}#references{margin-top:10px;padding:10px;border-radius:12px;background:#ffffffb8;font-size:13px}#references summary{cursor:pointer;font-weight:600}.refCount{color:#555d70;font-size:12px;margin-left:4px}#references select,#references input[type=search]{width:100%;font-size:14px}#references .entries{max-height:190px;overflow:auto}.entries>div{border-top:1px solid #ddd;padding:6px 0}.entries label{display:flex;align-items:center;gap:6px;overflow-wrap:anywhere}.entries input{width:18px;height:18px;flex:none;margin:0}.entries details{margin-left:24px;font-size:12px;color:#565b67}.chosen{overflow-wrap:anywhere;font-size:12px}.clearRefs{margin-left:auto;padding:0 8px}</style>${btn('toggle',icon('users'),'face','페르소나 클로젯')}<div id="panel" role="dialog" hidden aria-label="페르소나 클로젯"></div><dialog id="quickMemo" aria-label="페르소나 메모"><header>${icon('notebook-pen')}<b id="quickName"></b>${btn('finishMemo',icon('x'),'icon','메모 닫기')}</header><textarea id="quickText" autofocus aria-label="메모" placeholder="메모를 입력하세요"></textarea><small>자동 저장 · AI 요청에 포함되지 않아요</small></dialog><dialog id="ask" aria-label="AI 제안"></dialog><dialog id="fields" aria-label="세부 설정"></dialog><dialog id="review" aria-label="제안 결과"></dialog>`;
+ root.innerHTML=`<style>${css}.bookOpt{display:block;margin-top:8px;font-size:13px}#translation{margin-top:9px}#translation pre[hidden]{display:none}#translation pre{background:#e0edf4;color:#254152}#translation .translationRow{display:flex;gap:7px}#translation select{flex:1;min-width:0;border-radius:11px;background:#fffc;padding:0 10px;font-size:13px}#translation button{height:40px;width:40px;flex:none;background:#fff}#panel header b{display:flex;align-items:center;gap:7px}#panel header b svg{flex:none;width:19px;height:19px}#panel:has(#draft){--space:9px}#panel:has(#draft)>:is(#name,#draft,.wide,.tools,.primary,#changes:not(:empty),#warning:not(:empty)){margin:var(--space) 0 0;width:100%}#name,#draft{display:block}#panel:has(#draft) .tools{display:grid;grid-template-columns:1fr;gap:7px}#panel:has(#draft) .tools button,#panel:has(#draft) .wide{display:flex;align-items:center;justify-content:center;min-height:40px;padding:0 4px;line-height:1.35;font-size:13px;font-weight:500;text-align:center;gap:6px}#panel:has(#draft) .wide svg{display:block;width:16px;height:16px}#panel:has(#draft) .tools button{white-space:nowrap}#warning:empty,#changes:empty,.pick small:empty{display:none}#panel:has(#draft) #notice{margin:4px 0 0}#panel:has(#draft) #changes .wide{margin-top:9px}#ask>label{display:grid;gap:6px}#ask>label>*{margin:0}#ask select{height:42px}#references{margin-top:10px;padding:10px;border-radius:12px;background:#ffffffb8;font-size:13px}#references summary{cursor:pointer;font-weight:600}.refCount{color:#555d70;font-size:12px;margin-left:4px}#references select,#references input[type=search]{width:100%;font-size:14px}#references .entries{max-height:190px;overflow:auto}.entries>div{border-top:1px solid #ddd;padding:6px 0}.entries label{display:flex;align-items:center;gap:6px;overflow-wrap:anywhere}.entries input{width:18px;height:18px;flex:none;margin:0}.entries details{margin-left:24px;font-size:12px;color:#565b67}.chosen{overflow-wrap:anywhere;font-size:12px}.clearRefs{margin-left:auto;padding:0 8px}</style>${btn('toggle',icon('users'),'face','페르소나 클로젯')}<div id="panel" role="dialog" hidden aria-label="페르소나 클로젯"></div><dialog id="quickMemo" aria-label="페르소나 메모"><header>${icon('square-pen')}<b id="quickName"></b>${btn('finishMemo',icon('x'),'icon','메모 닫기')}</header><textarea id="quickText" autofocus aria-label="메모" placeholder="메모를 입력하세요"></textarea><small>자동 저장 · AI 요청에 포함되지 않아요</small></dialog><dialog id="ask" aria-label="AI 제안"></dialog><dialog id="fields" aria-label="세부 설정"></dialog><dialog id="review" aria-label="제안 결과"></dialog>`;
  face=find('.face');const anchor=host.attachShadow({mode:'open'});anchor.innerHTML='<style>'+css+'</style>';anchor.append(face);panel=find('#panel');
  if(typeof panel.showPopover==='function'){panel.setAttribute('popover','manual');panel.hidden=false}
  host.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();action(face).catch(report)});
  updateFace();installMenu();
+ enableDetails();
  root.addEventListener('click',e=>{const b=e.target.closest('button');if(b){e.preventDefault();action(b).catch(report)}});
  find('#quickMemo').onclose=()=>{if(!find('#quickMemo').open)finishMemo()};
  root.addEventListener('input',e=>{
@@ -1153,11 +1198,6 @@ function mount(){
  save();
  }
  return;
- }
- if(e.target.id==='memo'&&screen==='details'&&active&&!blocked.has(active)){
- const notes=library().notes;
- if(e.target.value)notes[active]=e.target.value;else delete notes[active];
- save();return;
  }
  if(e.target.id==='search'){query=e.target.value;cancelAnimationFrame(loading);loading=requestAnimationFrame(()=>filter(true,true))}
  if(e.target.id==='draft'){editing.proposal=null;clearTranslation();find('#changes').replaceChildren()}
