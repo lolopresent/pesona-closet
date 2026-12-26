@@ -41,6 +41,7 @@ function albumName(id){
 }
 function fileName(k){
  if(k==='index')return 'pc-v1-index.txt';
+ if(/^info\/[0-9a-f]{32}$/.test(k))return 'pc-info-'+k.slice(5)+'.txt';
  if(k.startsWith('album/'))return 'pc-album-'+albumName(k.slice(6))+'.txt';
  if(!/^(?:full\/|tiny\/)?[0-9a-f]{32}$/.test(k))error('보관함 키 오류');
  if(k.startsWith('full/'))return 'pc-photo-'+k.slice(5)+'.png';
@@ -56,7 +57,7 @@ async function io(k,v){
  const name=fileName(k),path='/user/files/'+name;
  if(v===undefined){
  const r=await fetch(path,{cache:'no-store'});
- if(r.status===404&&(k==='index'||k.startsWith('album/')))return undefined;
+ if(r.status===404&&(k==='index'||k.startsWith('info/')||k.startsWith('album/')))return undefined;
  if(!r.ok)error('실리태번 보관함을 불러올 수 없어요.');
  if(!name.endsWith('.txt'))return r.blob();
  const data=await r.json();
@@ -64,7 +65,7 @@ async function io(k,v){
  if(data.owner!==k.slice(6)||!Array.isArray(data.keys)||!data.keys.every(x=>/^[0-9a-f]{32}$/.test(x)))error('사진 목록을 확인하세요.');
  return data.keys;
  }
- if(k==='index')return data;
+ if(k==='index'||k.startsWith('info/'))return data;
  if(!/^data:image\/(?:png|jpeg|webp|gif|avif);base64,/i.test(data.blob))error('백업 형식 오류');
  data.blob=await (await fetch(data.blob)).blob();return data;
  }
@@ -79,15 +80,48 @@ async function io(k,v){
  if(!r.ok)error('실리태번 파일 저장 실패 ('+r.status+').');
  if(v!==null&&(await r.json()).path.replace(/^\/?/,'/')!==path)error('실리태번 파일 경로가 달라요.');
 }
+async function records(prefix){
+ const r=await fetch('/api/files/list',{method:'POST',headers:context().getRequestHeaders(),body:JSON.stringify({prefix})});
+ if(!r.ok)error('계정 파일 목록을 확인할 수 없어요. 실리태번 버전을 확인하세요.');
+ const names=await r.json();
+ if(!Array.isArray(names))error('잘못된 파일 목록이에요.');
+ return names.filter(n=>typeof n==='string'&&n.startsWith(prefix));
+}
+async function albumRead(id){
+ const prefix='pc-links-'+albumName(id)+'-';
+ const [base,files]=await Promise.all([io('album/'+id),records(prefix)]);
+ const set=new Set(base||[]),drop=new Set();
+ for(const file of files){
+ const m=file.slice(prefix.length).match(/^(add|drop)-([0-9a-f]{32})\.txt$/);
+ if(m)(m[1]==='add'?set:drop).add(m[2]);
+ }
+ return [...set].filter(k=>!drop.has(k));
+}
+async function linkPhoto(id,k,op='add'){
+ if(!/^[0-9a-f]{32}$/.test(k))error('잘못된 사진 ID');
+ const name='pc-links-'+albumName(id)+'-'+op+'-'+k+'.txt';
+ const r=await fetch('/api/files/upload',{method:'POST',headers:context().getRequestHeaders(),body:JSON.stringify({name,data:btoa(op)})});
+ if(!r.ok)error('사진을 보관함에 연결하지 못했어요.');
+}
+async function allBackups(){
+ const [legacy,files]=await Promise.all([io('index'),records('pc-info-')]);
+ const entries=(legacy||[]).slice();
+ const refs=files.map(f=>f.match(/^pc-info-([0-9a-f]{32})\.txt$/)?.[1]).filter(Boolean);
+ for(let i=0;i<refs.length;i+=6){
+ const batch=await Promise.all(refs.slice(i,i+6).map(ref=>io('info/'+ref)));
+ entries.push(...batch.filter(Boolean));
+ }
+ return entries.sort((a,b)=>b.date-a.date);
+}
 async function migrate(id){
- const legacy=await localRead('album/'+id)||[],album=await io('album/'+id)||[];
+ const legacy=await localRead('album/'+id)||[],album=await albumRead(id);
  let count=0;
  for(const k of legacy){
  if(album.includes(k))continue;
  const file=await localRead('full/'+k),tiny=await localRead('tiny/'+k);
  if(!file||!tiny)continue;
  await io('full/'+k,file);await io('tiny/'+k,tiny);album.push(k);count++;
- await io('album/'+id,album);
+ await linkPhoto(id,k);
  }
  await gallery(id);notify(count+'장 실리태번에 복사 완료 · 기존 기기 사본은 유지돼요.');
 }
@@ -109,12 +143,12 @@ function track(id){
  if(key())s.last[key()]=id;
  save();updateFace();
 }
-async function select(id){
+async function select(id){autoTurn++;
  if(!safe(id)||blocked.has(id))return;
  await P.setUserAvatar(id,{toastPersonaNameChange:false});
  if(P.user_avatar===id)track(id);
 }
-function invalidate(id){
+function invalidate(id){picked.delete(id);delete library().locations[id];delete library().families[id];delete library().parents[id];
  blocked.add(id);cache.delete(id);drafts.delete(id);
  const s=settings();delete s.favorites[id];delete s.recent[id];
  for(const k in s.last)if(s.last[k]===id)delete s.last[k];
@@ -140,9 +174,93 @@ function position(){
 }
 function stash(){if(screen==='edit'&&find('#draft')&&editing)drafts.set(editing.id,{name:find('#name').value,text:find('#draft').value})}
 function close(){clearTranslation();stash();panel.close();screen='';epoch++}
+let folder='',bulk=false,focusGroup='',autoTurn=0;
+const expanded=new Set(),picked=new Set(),sizes=new Map();
+function library(){
+ const s=settings();
+ s.folders??={};s.locations??={};s.parents??={};s.families??={};
+ return s;
+}
+function family(id){return library().families[id]||id}
+function bookNames(value){
+ const names=[];
+ for(const v of [value].flat(2)){
+ const name=typeof v==='string'?v:typeof v?.name==='string'?v.name:'';
+ if(name.trim()&&!names.includes(name))names.push(name);
+ }
+ return names;
+}
+function folderSelect(id,value,moving=false){
+ const s=library();
+ return `<select id="${id}" aria-label="폴더"><option value="">${moving?'미분류':'모든 폴더'}</option>${moving?'':'<option value="none" '+(value==='none'?'selected':'')+'>미분류</option>'}${Object.entries(s.folders).map(([k,v])=>`<option value="${esc(k)}" ${value===k?'selected':''}>${esc(v)}</option>`).join('')}</select>`;
+}
+function folderTools(){
+ return `<div class="folders">${folderSelect('folder',folder)}${btn('folders','폴더 관리','sub')}${btn('bulk',bulk?'취소':'선택','sub')}</div>${bulk?`<div class="folders">${folderSelect('to','',true)}${btn('move','이동','sub')}${btn('join','묶기','sub')}${btn('split','분리','sub')}</div>`:''}`;
+}
+function folderManager(){
+ setScreen('folders',header('폴더 관리')+btn('newFolder','새 폴더 만들기','wide')+Object.entries(library().folders).map(([id,label])=>`<div class="backup" data-folder="${esc(id)}"><div>${esc(label)}</div>${btn('renameFolder','이름 변경','sub')}${btn('dropFolder',icon('trash'),'icon','폴더 삭제')}</div>`).join(''));
+ notify('폴더를 삭제해도 페르소나는 유지돼요.');
+}
+function changeFolder(action,k){
+ const s=library();
+ if(action==='dropFolder'){
+ if(!confirm('폴더만 삭제하고 미분류로 옮길까요?'))return;
+ delete s.folders[k];if(folder===k)folder='';
+ for(const id in s.locations)if(s.locations[id]===k)delete s.locations[id];
+ }else{
+ const label=prompt('폴더 이름',s.folders[k]||'')?.trim();
+ if(!label)return;
+ s.folders[k||token()]=label.slice(0,60);
+ }
+ save();folderManager();
+}
+function classify(a){
+ const s=library(),ids=[...picked].filter(id=>cache.has(id)&&!blocked.has(id));
+ if(!ids.length||a==='join'&&ids.length<2){notify(a==='join'?'두 명 이상 선택하세요.':'이름을 눌러 선택하세요.');return}
+ const k=token();
+ for(const id of ids){
+ if(a==='move')s.locations[id]=find('#to').value;
+ else s.families[id]=a==='join'?k:token();
+ }
+ if(a==='move')folder=find('#to').value;
+ picked.clear();bulk=false;query='';save();openList();
+}
+function grouped(list){
+ sizes.clear();
+ const groups=new Map();
+ for(const r of list){const key=family(r.id);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r)}
+ if(query.trim()||bulk||sort==='fav')return list;
+ const output=[];
+ for(const [k,group] of groups){
+ const first=group[0];output.push(first);
+ if(group.length>1){
+ sizes.set(first.id,group.length);
+ if(expanded.has(k))output.push(...group.slice(1));
+ }
+ }
+ return output;
+}
+function protect(lines,locks){
+ const aliases={외모:['appearance','looks','외형','외모'],성격:['personality','성격'],이름:['name','full name','이름','성명']};
+ const names=new Set(locks.flatMap(x=>aliases[x]||[x.toLowerCase()]));
+ let section=0,indent=-1;
+ return lines.map(line=>{
+ const h=line.match(/^\s*(#{1,6})\s+(.+)/);
+ if(h&&h[1].length<=section)section=0;
+ if(h)indent=-1;
+ const n=line.search(/\S/);
+ if(n>=0&&n<=indent)indent=-1;
+ const label=line.replace(/^[#*\s\-]+/,'').split(/[:：]/)[0].replace(/[*_]/g,'').trim().toLowerCase();
+ if(names.has(label)){if(h)section=h[1].length;else indent=n;return true}
+ return !!section||indent>=0||!!h;
+ });
+}
+function nativeLinked(){
+ return !!context().chatMetadata?.persona||!!P.getConnectedPersonas?.().length;
+}
 function openList(){
  stash();active='';editing=null;
- setScreen('list',header('페르소나 클로젯',false)+`<div class="filter"><label>${icon('search')}<input id="search" placeholder="페르소나 검색" type="search" value="${esc(query)}"></label><label><select id="sort" aria-label="정렬"><option value="recent">최근순</option><option value="name">이름순</option><option value="fav">즐겨찾기</option></select>${icon('chevron-down')}</label>${btn('bin',icon('trash'),'icon','휴지통')}</div><div id="scroll"><div id="space"></div></div>`);
+ setScreen('list',header('페르소나 클로젯',false)+`<div class="filter"><label>${icon('search')}<input id="search" placeholder="페르소나 검색" type="search" value="${esc(query)}"></label><label><select id="sort" aria-label="정렬"><option value="recent">최근순</option><option value="name">이름순</option><option value="fav">즐겨찾기</option></select>${icon('chevron-down')}</label>${btn('bin',icon('trash'),'icon','휴지통')}</div>${folderTools()}<div id="scroll"><div id="space"></div></div>`);
  find('#sort').value=sort;
  find('#scroll').onscroll=schedule;
  notify('목록 확인 중…');
@@ -160,7 +278,7 @@ async function refresh(){
  const next=[];let slice=performance.now();
  for(const id of ids){
  if(!safe(id)||blocked.has(id))continue;
- const d=desc(id),name=nameOf(id),text=d.description||'',book=d.lorebook||'';
+ const d=desc(id),name=nameOf(id),text=d.description||'',book=bookNames(d.lorebook).join(' · ');
  const chars=[...new Set([...(d.connections||[]).map(c=>map.get(c.type+':'+c.id)),...(linked.get(id)||[])].filter(Boolean))].join(', ');
  const meta=[name,book,chars,d.title||''].join(' ');
  let r=cache.get(id);
@@ -177,12 +295,13 @@ async function refresh(){
 function filter(reset=true){
  if(screen!=='list')return;
  const s=settings(),q=query.trim().toLowerCase();
- visible=rows.filter(r=>(sort!=='fav'||s.favorites[r.id])&&(!q||r.search.includes(q)));
+ visible=rows.filter(r=>(!folder||(folder==='none'?!library().locations[r.id]:library().locations[r.id]===folder))&&(sort!=='fav'||s.favorites[r.id])&&(!q||r.search.includes(q)));
  visible.sort((a,b)=>Number(!!s.favorites[b.id])-Number(!!s.favorites[a.id])||(sort==='name'?collator.compare(a.name,b.name):(s.recent[b.id]||0)-(s.recent[a.id]||0)));
+ const count=visible.length;visible=grouped(visible);
  const box=find('#scroll');if(reset)box.scrollTop=0;
  find('#space').style.height=height*visible.length+'px';
  find('#space').replaceChildren();
- notify(visible.length+'명 · 얼굴을 누르면 사진을 바꿀 수 있어요');
+ notify(bulk?picked.size+'명 선택 · 이름을 눌러 선택하세요':count+'명 · 얼굴을 누르면 사진을 바꿀 수 있어요');
  paint();
 }
 function schedule(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;paint()})}
@@ -193,11 +312,11 @@ function paint(){
  for(const el of [...space.children]){const i=Number(el.dataset.i);if(i<lo||i>=hi)el.remove();else drawn.add(i)}
  for(let i=lo;i<hi;i++){
  if(drawn.has(i))continue;
- const r=visible[i],on=r.id===P.user_avatar;
+ const r=visible[i],on=bulk?picked.has(r.id):r.id===P.user_avatar;
  const tag=(v,c)=>v?'<i class="'+c+'" title="'+esc(v)+'">'+esc(v.slice(0,48))+'</i>':'';
  const el=document.createElement('div');el.className='card'+(on?' on':'');el.style.top=i*height+'px';el.dataset.i=i;
  el.innerHTML=btn('photos',image(r.id)+(on?icon('check'):''),'avatar','사진 변경')+
- btn('use',`<strong>${settings().favorites[r.id]?icon('star'):''}<span>${esc(r.name)}</span>${tag(r.chars,'char')}${tag(r.book,'book')}</strong><small>${esc(r.line)}</small>`,'pick')+btn('copy','복제','sub')+btn('more',icon('ellipsis'),'icon','더보기');
+ btn(bulk?'pick':'use',`<strong>${settings().favorites[r.id]?icon('star'):''}<span>${esc(r.name)}</span>${tag(r.chars,'char')}${tag(r.book,'book')}</strong><small>${esc(r.line)}</small>`,'pick')+(sizes.has(r.id)?btn('expand',(expanded.has(family(r.id))?'접기':sizes.get(r.id)+'명'),'sub','파생본 펼치기 또는 접기'):'')+btn('copy','복제','sub')+btn('more',icon('ellipsis'),'icon','더보기');
  space.append(el);
  }
 }
@@ -221,21 +340,18 @@ async function live(id){
 async function create(data,blob){
  const id='pc-'+token()+'.png';
  await sendPhoto(blob,id);
- await P.initPersona(id,data.name,data.text,data.title||'',{position:data.position,depth:data.depth,role:data.role,lorebook:data.lorebook||''});
+ await P.initPersona(id,data.name,data.text,data.title||'',{position:data.position,depth:data.depth,role:data.role,lorebook:typeof data.lorebook==='string'?data.lorebook:''});
  if(data.connections)desc(id).connections=structuredClone(data.connections);
- if(data.album)await io('album/'+id,data.album);
+ if(data.album?.length)try{await io('album/'+id,data.album)}catch{toastr.warning('페르소나는 생성됐지만 사진 보관함은 복사하지 못했어요.')}
  save();return id;
 }
 async function backup(id,kind){
  await live(id);
  const blob=await original(id),ref=token();
- const record={id,name:nameOf(id),...structuredClone(desc(id)),text:desc(id).description||'',album:await io('album/'+id),blob};
+ const record={id,name:nameOf(id),...structuredClone(desc(id)),family:family(id),folder:library().locations[id],text:desc(id).description||'',album:await albumRead(id),blob};
  await io(ref,record);
- const index=await io('index')||[];
- index.unshift({ref,name:record.name,kind,date:Date.now(),id});
- const old=index.filter(x=>x.kind==='사진'&&x.id===id).slice(10);
- await io('index',index.filter(x=>!old.includes(x)));
- for(const item of old)await io(item.ref,null);
+ await io('info/'+ref,{ref,name:record.name,kind,date:Date.now(),id});
+ if(!(await io('info/'+ref))?.ref)error('백업을 확인할 수 없어요.');
  return ref;
 }
 async function remove(id){
@@ -254,9 +370,9 @@ async function remove(id){
  openList();
 }
 async function bin(){
- const turn=epoch,index=await io('index')||[];
+ const turn=epoch,index=await allBackups();
  if(turn!==epoch)return;
- setScreen('bin',header('휴지통과 백업')+index.map(x=>`<div class="backup" data-ref="${esc(x.ref)}"><div>${esc(x.name)}<small>${x.kind} · ${new Date(x.date).toLocaleString('ko')}</small></div>${btn('restore','복원','sub')}${btn('purge',icon('trash'),'icon','백업 영구 삭제')}</div>`).join(''));
+ setScreen('bin',header('휴지통과 백업')+index.map(x=>`<div class="backup" data-ref="${esc(x.ref)}"><div>${esc(x.name)}<small>${esc(x.kind)} · ${new Date(x.date).toLocaleString('ko')}</small></div>${btn('restore','복원','sub')}${btn('purge',icon('trash'),'icon','백업 영구 삭제')}</div>`).join(''));
  notify(index.length?'복원하면 별개의 페르소나가 생성돼요.':'실리태번 계정에 저장된 백업이 없어요.');
 }
 async function restore(ref,purge){
@@ -265,9 +381,9 @@ async function restore(ref,purge){
  if(purge){
  if(!confirm('이 백업을 영구 삭제할까요?'))return;
  }else{
- const id=await create(entry,entry.blob);settings().recent[id]=Date.now();save();
+ const id=await create(entry,entry.blob);const s=library();s.families[id]=entry.family||entry.id;if(entry.folder&&s.folders[entry.folder])s.locations[id]=entry.folder;settings().recent[id]=Date.now();save();
  }
- await io('index',index.filter(x=>x.ref!==ref));await io(ref,null);
+ if(purge){if(index.some(x=>x.ref===ref))await io('index',index.filter(x=>x.ref!==ref));else await io('info/'+ref,null);await io(ref,null)}
  if(purge)await bin();else{query='';sort='recent';openList()}
 }
 
@@ -294,7 +410,7 @@ async function gallery(id){
  setScreen('gallery',header(nameOf(id)+' · 사진')+`<div class="gallery"><div>${image(id)}<small>현재 사진</small></div></div><input type="file" multiple accept="image/jpeg,image/png,image/webp,image/avif" hidden>${btn('add',icon('image-plus')+' 여러 장 추가','primary')}${btn('manage','사진 정리','wide')}`);
  const page=epoch;
  notify('사진을 누르면 페르소나 사진이 바뀌어요. 보관함은 실리태번 계정에 저장돼요.');
- const album=await io('album/'+id)||[];
+ const album=await albumRead(id);
  for(const k of album){
  if(page!==epoch)return;
 
@@ -304,12 +420,12 @@ async function gallery(id){
  if(page===epoch&&old?.some(k=>!album.includes(k)))panel.insertAdjacentHTML('beforeend',btn('migrate','이 기기의 이전 사진을 실리태번에 복사','wide'));
 }
 async function addFiles(id,files){
- const album=await io('album/'+id)||[];let success=0;
- if(!album.length)album.push(await keep(await original(id)));
+ const album=await albumRead(id);let success=0;
+ if(!album.length){const originalKey=await keep(await original(id));await linkPhoto(id,originalKey);album.push(originalKey)}
  for(const file of files){
  if(blocked.has(id))break;
  try{
- const k=await keep(file);album.push(k);await io('album/'+id,album);success++;
+ const k=await keep(file);album.push(k);await linkPhoto(id,k);success++;
  }catch{break}
  if(active===id)notify(success+' / '+files.length+'장 저장 중');
  await pause();
@@ -317,11 +433,11 @@ async function addFiles(id,files){
  if(active===id&&screen==='gallery'){await gallery(id);notify(success+'장 저장됨 · '+(success<files.length?'파일 형식과 여유 공간을 확인하세요.':'사용할 사진을 선택하세요.'))}
 }
 async function choose(id,k){
- let album=await io('album/'+id)||[];
+ let album=await albumRead(id);
  if(!album.includes(k))return;
  if(find('.gallery').classList.contains('manage')){
  if(!confirm('이 사진을 보관함에서 뺄까요? 현재 실리태번 사진은 유지돼요.'))return;
- await io('album/'+id,album.filter(x=>x!==k));return gallery(id);
+ await linkPhoto(id,k,'drop');return gallery(id);
  }
  const file=await io('full/'+k);if(!file)error('사진이 없어요.');
  await backup(id,'사진');await live(id);await sendPhoto(file,id);
@@ -375,13 +491,13 @@ function edit(id){
  active=id;
  const d=drafts.get(id)||{name:nameOf(id),text:desc(id).description||''};
  editing={id,chat:key(),initial:desc(id).description||''};
- setScreen('edit',header('새 페르소나로 복제')+`<input id="name" aria-label="이름" value="${esc(d.name)}">${btn('ask',icon('sparkles')+' 이 세계관에 맞춰 제안하기','wide')}<div id="changes"></div><textarea id="draft" rows="8" aria-label="설정">${esc(d.text)}</textarea><div class="tools">${btn('organize','항목 정리')}${btn('fill','빈칸 채우기')}${btn('undo','되돌리기')}</div>${translationBox(d.text)}<small id="warning"></small>${btn('save','새로 저장하고 사용','primary')}`);
+ setScreen('edit',header('새 페르소나로 복제')+`<input id="name" aria-label="이름" value="${esc(d.name)}">${btn('ask',icon('sparkles')+' 이 세계관에 맞춰 제안하기','wide')}<div id="changes"></div><textarea id="draft" rows="8" aria-label="설정">${esc(d.text)}</textarea><div class="tools">${btn('undo','되돌리기')}</div>${translationBox(d.text)}${bookNames(desc(id).lorebook).length?'<label class="bookOpt"><input type="checkbox" id="keepBook" '+(typeof desc(id).lorebook==='string'?'checked':'disabled')+'> 원본 로어북 연결 유지 · '+esc(bookNames(desc(id).lorebook).join(' · '))+'</label>':''}<small id="warning"></small>${btn('save','새로 저장하고 사용','primary')}`);
  notify('원본은 그대로 유지돼요.');
 }
 function ask(mode){
  const list=context().extensionSettings.connectionManager?.profiles||[];
  const form=find('#ask'),s=settings();
- form.innerHTML=`<header><b>${mode==='organize'?'항목 정리':mode==='fill'?'빈칸 채우기':'이 세계관에 맞춰 제안하기'}</b>${btn('cancel',icon('x'),'icon','닫기')}</header><label>연결 프로필<select id="profile"><option value="" disabled>—</option>${list.map(p=>`<option value="${esc(p.id)}" ${p.id===s.profile?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label><label>AI에게 부탁할 내용<textarea rows="4" id="wish" placeholder="직업은 유지하고 두 사람을 소꿉친구로 설정해줘.">${esc(s.wish||'')}</textarea></label><label>유지할 항목<input id="locks" value="${esc(s.locks??'이름, 외모, 성격')}" placeholder="쉼표로 구분"></label><p>선택한 모델에 페르소나 원문, 캐릭터 설명·성격·상황과 요청을 보내요. 마지막 요청은 기억해요.</p><small id="feedback"></small>${btn('generate','제안 받기','primary')}`;
+ form.innerHTML=`<header><b>${mode==='organize'?'항목 정리':mode==='fill'?'빈칸 채우기':'이 세계관에 맞춰 제안하기'}</b>${btn('cancel',icon('x'),'icon','닫기')}</header><label>연결 프로필<select id="profile"><option value="" disabled selected>—</option>${list.map(p=>`<option value="${esc(p.id)}" ${p.id===s.profile?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label><label>AI에게 부탁할 내용<textarea rows="4" id="wish" placeholder="직업은 유지하고 두 사람을 소꿉친구로 설정해줘.">${esc(s.wish||'')}</textarea></label><label>유지할 항목<input id="locks" value="${esc(s.locks??'이름, 외모, 성격')}" placeholder="쉼표로 구분"></label><p>선택한 모델에 페르소나 원문, 캐릭터 설명·성격·상황과 요청을 보내요. 마지막 요청은 기억해요.</p><small id="feedback"></small>${btn('generate','제안 받기','primary')}`;
  form.dataset.mode=mode;form.showModal();
 }
 function locked(line,locks){
@@ -411,12 +527,14 @@ async function generate(){
  let result;
  try{result=JSON.parse(response.content.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''))}catch{error('모델 응답을 읽지 못했어요. 다시 제안해 주세요.')}
  if(!Array.isArray(result?.changes))error('제안 형식을 확인할 수 없어요.');
- const changes=result.changes.filter(c=>c&&Number.isInteger(c.index)&&c.index>=-1&&c.index<lines.length&&typeof c.text==='string'&&c.text.trim()&&c.text!==lines[c.index]&&!locked(c.text,locks)&&(c.index<0||(!locked(lines[c.index],locks)&&(mode!=='fill'||/[:：]\s*$/.test(lines[c.index])||!lines[c.index].trim()))));
+ const frozen=protect(lines,locks);
+ const changes=result.changes.filter(c=>c&&Number.isInteger(c.index)&&c.index>=-1&&c.index<lines.length&&!frozen[c.index]&&typeof c.text==='string'&&c.text.trim()&&c.text!==lines[c.index]&&!locked(c.text,locks)&&(c.index<0||(!locked(lines[c.index],locks)&&(mode!=='fill'||/[:：]\s*$/.test(lines[c.index])||!lines[c.index].trim()))));
+ if(mode==='ask'&&find('#keepBook')&&!editing.suggested){find('#keepBook').checked=false;editing.suggested=true}
  editing.undo=t;editing.proposal={changes,lines};
  form.close();
  find('#changes').innerHTML=changes.map(c=>`<label><input type="checkbox" checked><del>${esc(lines[c.index])}</del> ${esc(c.text)}</label>`).join('')+btn('ask','다시 제안','wide');
  find('#warning').textContent=Array.isArray(result.warnings)?result.warnings.join(' · '):'';
- notify(changes.length?'체크한 부분만 반영돼요.':'적용 가능한 변경 사항이 없어요.');
+ notify(changes.length?(find('#keepBook')?'원본 로어북 연결을 확인하세요.':'체크한 부분만 반영돼요.'):'적용 가능한 변경 사항이 없어요.');
  apply();
 }
 function apply(){clearTranslation();
@@ -432,8 +550,14 @@ async function duplicate(){
  if(initial!==(desc(id).description||''))error('원본이 변경됐어요. 내용을 확인해 주세요.');
  await live(id);const blob=await original(id);
  if(turn!==epoch||chat!==key())return;
- const data={...desc(id),name,text,title:'',connections:[],album:await io('album/'+id)};
+ const originalBook=desc(id).lorebook;
+ const keepBook=find('#keepBook')?.checked;
+ if(keepBook&&typeof originalBook!=='string')error('추가 확장의 로어북은 기본 연결로 복제할 수 없어요.');
+ const album=await albumRead(id);
+ const data={...desc(id),name,text,title:'',connections:[],lorebook:keepBook?originalBook:'',album};
+ if(turn!==epoch||chat!==key())return;
  const next=await create(data,blob);
+ const s=library(),group=s.families[id]||token();s.families[next]=group;s.families[id]=group;s.parents[next]=id;s.locations[next]=s.locations[id]||'';expanded.add(group);bulk=false;folder='';picked.clear();
  drafts.delete(id);settings().recent[next]=Date.now();save();
  if(turn!==epoch||chat!==key())return;
  editing=null;query='';sort='recent';await select(next);openList();
@@ -451,6 +575,12 @@ async function action(button){
  changing=true;
  try{
  switch(a){
+ case 'folders':folderManager();break;
+ case 'newFolder':case 'renameFolder':case 'dropFolder':changeFolder(a,button.closest('[data-folder]')?.dataset.folder);break;
+ case 'expand':{const k=family(id);if(expanded.has(k))expanded.delete(k);else expanded.add(k);filter(false);break}
+ case 'bulk':bulk=!bulk;picked.clear();openList();break;
+ case 'pick':if(picked.has(id))picked.delete(id);else picked.add(id);filter(false);break;
+ case 'move':case 'join':case 'split':classify(a);break;
  case 'use':await select(id);close();break;
  case 'more':details(id);break;
  case 'copy':edit(id);break;
@@ -463,7 +593,7 @@ async function action(button){
  case 'bin':await bin();break;
  case 'restore':case 'purge':await restore(button.closest('[data-ref]').dataset.ref,a==='purge');break;
  case 'fav':settings().favorites[id]=!settings().favorites[id];save();openList();break;
- case 'ask':case 'fill':case 'organize':ask(a);break;
+ case 'ask':ask(a);break;
  case 'generate':await generate();break;
  case 'undo':clearTranslation();if(editing.undo!==undefined){find('#draft').value=editing.undo;find('#changes').replaceChildren();find('#warning').textContent=''}break;
  case 'save':await duplicate();break;
@@ -524,7 +654,7 @@ function mount(){
  }
  host=document.createElement('persona-closet');host.id='persona-closet';left.append(host);
  const bodyHost=document.createElement('persona-closet-panel');document.body.append(bodyHost);root=bodyHost.attachShadow({mode:'open'});
- root.innerHTML=`<style>${css}#translation{margin-top:9px}#translation pre[hidden]{display:none}#translation pre{background:#e0edf4;color:#254152}#translation .translationRow{display:flex;gap:7px}#translation select{flex:1;min-width:0;border-radius:11px;background:#fffc;padding:0 10px;font-size:13px}#translation button{height:40px;padding:0 15px}#panel header b{display:flex;align-items:center;gap:7px}#panel header b svg{flex:none;width:19px;height:19px}#panel:has(#draft){--space:9px}#panel:has(#draft)>:is(#name,#draft,.wide,.tools,.primary,#changes:not(:empty),#warning:not(:empty)){margin:var(--space) 0 0;width:100%}#name,#draft{display:block}#panel:has(#draft) .tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}#panel:has(#draft) .tools button,#panel:has(#draft) .wide{display:flex;align-items:center;justify-content:center;min-height:40px;padding:0 4px;line-height:1.35;font-size:13px;font-weight:500;text-align:center;gap:6px}#panel:has(#draft) .wide svg{display:block;width:16px;height:16px}#panel:has(#draft) .tools button{white-space:nowrap}#warning:empty,#changes:empty,.pick small:empty{display:none}#panel:has(#draft) #notice{margin:4px 0 0}#panel:has(#draft) #changes .wide{margin-top:9px}#ask>label{display:grid;gap:6px}#ask>label>*{margin:0}#ask select{height:42px}</style>${btn('toggle',icon('users'),'face','페르소나 클로젯')}<dialog id="panel" aria-label="페르소나 클로젯"></dialog><dialog id="ask" aria-label="AI 제안"></dialog>`;
+ root.innerHTML=`<style>${css}.folders{display:flex;gap:7px;margin:7px 0;align-items:center}.folders select{background:#fffc;border-radius:11px;height:34px;min-width:0;flex:1;font-size:13px;padding:0 7px}.bookOpt{display:block;margin-top:8px;font-size:13px}#translation{margin-top:9px}#translation pre[hidden]{display:none}#translation pre{background:#e0edf4;color:#254152}#translation .translationRow{display:flex;gap:7px}#translation select{flex:1;min-width:0;border-radius:11px;background:#fffc;padding:0 10px;font-size:13px}#translation button{height:40px;padding:0 15px}#panel header b{display:flex;align-items:center;gap:7px}#panel header b svg{flex:none;width:19px;height:19px}#panel:has(#draft){--space:9px}#panel:has(#draft)>:is(#name,#draft,.wide,.tools,.primary,#changes:not(:empty),#warning:not(:empty)){margin:var(--space) 0 0;width:100%}#name,#draft{display:block}#panel:has(#draft) .tools{display:grid;grid-template-columns:1fr;gap:7px}#panel:has(#draft) .tools button,#panel:has(#draft) .wide{display:flex;align-items:center;justify-content:center;min-height:40px;padding:0 4px;line-height:1.35;font-size:13px;font-weight:500;text-align:center;gap:6px}#panel:has(#draft) .wide svg{display:block;width:16px;height:16px}#panel:has(#draft) .tools button{white-space:nowrap}#warning:empty,#changes:empty,.pick small:empty{display:none}#panel:has(#draft) #notice{margin:4px 0 0}#panel:has(#draft) #changes .wide{margin-top:9px}#ask>label{display:grid;gap:6px}#ask>label>*{margin:0}#ask select{height:42px}</style>${btn('toggle',icon('users'),'face','페르소나 클로젯')}<dialog id="panel" aria-label="페르소나 클로젯"></dialog><dialog id="ask" aria-label="AI 제안"></dialog>`;
  face=find('.face');const anchor=host.attachShadow({mode:'open'});anchor.innerHTML='<style>'+css+'</style>';anchor.append(face);face.onclick=()=>action(face).catch(report);panel=find('#panel');updateFace();installMenu();
  root.addEventListener('click',e=>{const b=e.target.closest('button');if(b){e.preventDefault();action(b).catch(report)}});
  root.addEventListener('input',e=>{
@@ -534,6 +664,7 @@ function mount(){
  root.addEventListener('change',async e=>{
  const t=e.target;
  if(t.closest('#translation'))clearTranslation();
+ if(t.id==='folder'){folder=t.value;filter()}
  if(t.id==='sort'){sort=t.value;filter()}
  if(t.closest('#changes'))apply();
  if(t.type==='file'&&t.files.length&&!changing){
@@ -554,10 +685,10 @@ function mount(){
  listen('CHAT_CHANGED',()=>{
  find('#ask').close();close();updateFace();
  if(settings().autoSelect===false)return;
- const saved=settings().last[key()],chat=context().chatId;
- if(!saved||saved===P.user_avatar||context().chatMetadata.persona||blocked.has(saved))return;
+ const ticket=++autoTurn,connection=key(),saved=settings().last[connection],chat=context().chatId;
+ if(!chat||nativeLinked()||!saved||saved===P.user_avatar||context().chatMetadata.persona||blocked.has(saved))return;
  P.getUserAvatars(false).then(ids=>{
- if(ids?.includes(saved)&&!blocked.has(saved)&&context().chatId===chat&&!context().chatMetadata.persona&&settings().last[key()]===saved&&!changing)return P.setUserAvatar(saved,{toastPersonaNameChange:false});
+ if(ticket===autoTurn&&key()===connection&&!nativeLinked()&&settings().autoSelect!==false&&ids?.includes(saved)&&!blocked.has(saved)&&context().chatId===chat&&!context().chatMetadata.persona&&settings().last[key()]===saved&&!changing)return P.setUserAvatar(saved,{toastPersonaNameChange:false});
  }).catch(report);
  });
 }
