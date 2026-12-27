@@ -2,7 +2,7 @@
 import * as P from '../../../personas.js';
 import {icon,css} from './ui.js';
 export {P,icon};
-export const VERSION='1.1.1';
+export const VERSION='1.1.2';
 
 export const context=()=>SillyTavern.getContext();
 export const power=()=>context().powerUserSettings;
@@ -136,7 +136,7 @@ export function openList(){
  `<div class="find"><label>${icon('search')}<input id="search" type="search" placeholder="이름, 봇, 로어북, 메모" aria-label="페르소나 검색" value="${esc(query)}"></label>${pick?'':btn('favOnly',icon('star'),'ic','즐겨찾기만 보기')}</div>`+
  (pick?'':'<nav class="chips" aria-label="폴더"></nav><div id="maker"></div>')+
  `<div class="bar">${NOTICE}${pick?'':folder&&folder!=='none'?btn('addHere',icon('plus')+'담기','quiet')+btn('folderEdit',icon('pencil')+'폴더 수정','quiet'):btn('pickMany','여러 명 고르기','quiet')}</div>`+
- (!pick&&!s.seenTip?`<div class="tip"><b>이름</b>을 누르면 그 페르소나로 바뀌어요.<br><b>＋</b> 는 복제, <b>⋯</b> 는 메모·사진·로어북·삭제예요.${btn('seenTip','알겠어요')}</div>`:'')+
+ (!pick&&!s.seenTip?`<div class="tip"><b>줄</b>을 누르면 그 페르소나로 바뀌어요.<br>복제, 사진, 메모, 로어북은 <b>⋯</b> 안에 있어요.${btn('seenTip','알겠어요')}</div>`:'')+
  (pick?'':btn('useLast','','last'))+`<div id="scroll" class="${pick?'plain pickMode':''}"><div id="space"></div></div>`+
  (mode==='add'?btn('moveTo','담기','key'):mode==='pick'?`<div class="pair">${btn('join','한 사람으로 묶기','line')}${btn('chooseFolder','폴더로 옮기기','key')}</div>`:''));
  if(!pick){drawChips();drawLast();find('[data-action=favOnly]').setAttribute('aria-pressed',String(favOnly))}
@@ -228,7 +228,7 @@ export function filter(reset=true){
  if(!mode)box.classList.toggle('plain',flat);
  box.style.height=`min(${Math.max(3,Math.min(6,Math.max(S.rows.length,visible.length)))*HEIGHT+6}px,46dvh)`;
  space.style.height=visible.length*HEIGHT+'px';if(reset)box.scrollTop=0;
- room=box.clientWidth-(flat?58:78)-(mode?34:76);
+ room=box.clientWidth-(flat?58:78)-(mode?34:50);
  space.dirty=true;status(list.length);paint();
 }
 // Collapse copies of the same person into one row. `units` keeps what a drag moves together.
@@ -267,11 +267,11 @@ let template;
 function newCard(){
  if(!template){
   template=document.createElement('div');template.className='card';
-  template.innerHTML=btn('grip',icon('grip-vertical'),'grip','끌어서 순서 바꾸기')+`<div class="pic"><img alt="" decoding="async">${icon('check')}</div><div class="who"><div class="top"><span class="orig">원본</span>${btn('use','','use')}<span class="fav">${icon('star')}</span><small class="about"></small>${btn('expand','<span></span>'+icon('chevron-down'),'pill')}</div><div class="tags"></div></div>`+
-  btn('copy',icon('square-plus'),'act','복제')+btn('details',icon('ellipsis'),'act','더 보기')+`<span class="tick">${icon('check')}</span>`;
+  template.innerHTML=btn('grip',icon('grip-vertical'),'grip','끌어서 순서 바꾸기')+`<div class="pic"><img alt="" decoding="async">${icon('check')}</div><div class="who"><div class="top"><span class="orig">원본</span>${btn('use','','use')}<span class="fav">${icon('star')}</span><span class="memo">${icon('square-pen')}</span><small class="about"></small></div><div class="tags"></div></div>`+
+  btn('expand','<span class="more"><b></b>'+icon('chevron-down')+'</span>','act fold')+btn('details',icon('ellipsis'),'act','복제, 사진, 메모, 로어북 등 더 보기')+`<span class="tick">${icon('check')}</span>`;
  }
  const el=template.cloneNode(true),q=s=>el.querySelector(s);
- el.p={img:q('img'),orig:q('.orig'),use:q('.use'),fav:q('.fav'),about:q('.about'),tags:q('.tags'),pill:q('.pill')};
+ el.p={img:q('img'),orig:q('.orig'),use:q('.use'),fav:q('.fav'),about:q('.about'),tags:q('.tags'),memo:q('.memo'),fold:q('.fold')};
  return el;
 }
 const put=(node,text)=>{if(node.textContent!==text)node.textContent=text};
@@ -296,11 +296,11 @@ function fill(el,i){
  el.className='card'+(on?' on':'')+(child?' child':'');
  const src=thumb(r.id);if(p.img.getAttribute('src')!==src)p.img.src=src;
  put(p.use,r.name);p.use.setAttribute('aria-label',r.name+(mode?' 고르기':'(으)로 바꾸기'));p.use.setAttribute('aria-pressed',String(on));
- p.orig.hidden=!originals.has(r.id);p.fav.hidden=!s.favorites[r.id];
+ p.orig.hidden=!originals.has(r.id)||!!(size&&!isOpen);p.memo.hidden=!s.notes[r.id];p.memo.title=s.notes[r.id]||'';p.fav.hidden=!s.favorites[r.id];
  put(p.about,r.line??=introduction(r.name,r.title,r.text));
- const tags=tagLine(r,room);if(p.tags.html!==tags){p.tags.innerHTML=p.tags.html=tags;p.tags.title=[...r.bots,...r.books].join(', ')}
- p.pill.hidden=!size;
- if(size){put(p.pill.firstChild,isOpen?'접기':'버전 '+size);p.pill.setAttribute('aria-expanded',String(!!isOpen));p.pill.title='같은 사람의 버전 '+size+'개'}
+ const tags=tagLine(r,room-(size?54:0));if(p.tags.html!==tags){p.tags.innerHTML=p.tags.html=tags;p.tags.title=[...r.bots,...r.books].join(', ')}
+ p.fold.hidden=!size;
+ if(size){const label='같은 사람 '+size+'개 '+(isOpen?'접기':'펼치기');p.fold.setAttribute('aria-expanded',String(!!isOpen));p.fold.setAttribute('aria-label',label);p.fold.title=label;put(p.fold.querySelector('b'),isOpen?'':'+'+(size-1))}
 }
 function paint(){
  if(S.screen!=='list')return;
@@ -398,7 +398,7 @@ function installHold(){
  root.addEventListener('pointerdown',e=>{
   stop();used=false;
   const card=e.target.closest('.card');
-  if(!card||mode||!e.isPrimary||e.button||e.target.closest('.grip,.act,.pill'))return;
+  if(!card||mode||!e.isPrimary||e.button||e.target.closest('.grip,.act'))return;
   x=e.clientX;y=e.clientY;const id=card.dataset.id;
   timer=setTimeout(()=>{timer=0;if(S.screen==='list'&&!changing){used=true;details(id)}},500);
  });
@@ -480,8 +480,8 @@ export function details(id){
  const from=top!==id?nameOf(top):o?.rootName&&o.rootName!==nameOf(id)?o.rootName:'';
  const facts=[from&&'원본 · '+from,o?.partner&&'만들 때 봇 · '+o.partner,originBooks(o)&&'만들 때 로어북 · '+originBooks(o)].filter(Boolean);
  const tag=(list,cls)=>list.map(n=>`<span class="tag ${cls}">${esc(n)}</span>`).join('');
- setScreen('details',header(nameOf(id))+NOTICE+`<div class="hero">${btn('photos',`<img alt="" src="${esc(thumb(id))}">${icon('camera')}`,'','사진 바꾸기')}<div><small>${esc(r?.line??introduction(nameOf(id),d.title,text))}</small><div class="tags">${originals.has(id)?'<span class="orig">원본</span>':''}${tag(r?.bots||[],'bot')}<span id="bookTags" class="tags" style="margin:0">${tag(allBooks(id),'book')}</span></div></div></div>
-<div class="quick">${btn('fav',icon('star')+'<span>즐겨찾기</span>',s.favorites[id]?'yes':'')}${btn('oneFolder',icon('folder')+`<span>${esc(where||'폴더')}</span>`)}${btn('copy',icon('square-plus')+'<span>복제</span>')}</div>
+ setScreen('details',header(nameOf(id))+NOTICE+`<div class="hero"><img alt="" src="${esc(thumb(id))}"><div><small>${esc(r?.line??introduction(nameOf(id),d.title,text))}</small><div class="tags">${originals.has(id)?'<span class="orig">원본</span>':''}${tag(r?.bots||[],'bot')}<span id="bookTags" class="tags" style="margin:0">${tag(allBooks(id),'book')}</span></div></div></div>
+<div class="quick">${btn('copy',icon('square-plus')+'<span>복제</span>')}${btn('photos',icon('camera')+'<span>사진</span>')}${btn('oneFolder',icon('folder')+`<span>${esc(where||'폴더')}</span>`)}${btn('fav',icon('star')+'<span>즐겨찾기</span>',s.favorites[id]?'yes':'')}</div>
 <label class="lab" for="memo">메모<small>나만 봐요. AI에게 보내지 않아요</small></label><textarea id="memo" rows="2" placeholder="예: 겨울 배경 채팅용">${esc(s.notes[id])}</textarea>
 <div class="lab">설명</div><pre tabindex="0">${esc(text||'설명이 없어요.')}</pre>${text.trim()?translationBox():''}
 <details class="box" id="bookMenu"><summary>로어북<small></small>${icon('chevron-down')}</summary><div></div></details>`+
