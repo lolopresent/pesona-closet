@@ -2,7 +2,7 @@
 import * as P from '../../../personas.js';
 import {icon,css} from './ui.js';
 export {P,icon};
-export const VERSION='1.1.3';
+export const VERSION='1.1.4';
 
 export const context=()=>SillyTavern.getContext();
 export const power=()=>context().powerUserSettings;
@@ -132,10 +132,10 @@ export function openList(){
  studio?.leave();
  S.active='';
  const target=mode==='add'?s.folders[folder]:'';
- setScreen('list',(pick?header(mode==='add'?'「'+target+'」에 담기':'여러 명 고르기','cancelPick'):header('페르소나 클로젯',''))+
+ setScreen('list',(pick?header(mode==='add'?'「'+target+'」에 담기':'선택','cancelPick'):header('페르소나 클로젯',''))+
  `<div class="find"><label>${icon('search')}<input id="search" type="search" placeholder="이름, 봇, 로어북, 메모" aria-label="페르소나 검색" value="${esc(query)}"></label>${pick?'':btn('favOnly',icon('star'),'ic','즐겨찾기만 보기')}</div>`+
  (pick?'':'<nav class="chips" aria-label="폴더"></nav><div id="maker"></div>')+
- `<div class="bar">${NOTICE}${pick?'':folder&&folder!=='none'?btn('addHere',icon('plus')+'담기','quiet')+btn('folderEdit',icon('pencil')+'폴더 수정','quiet'):btn('pickMany','여러 명 고르기','quiet')}</div>`+
+ `<div class="bar">${NOTICE}${pick?'':folder&&folder!=='none'?btn('addHere',icon('plus')+'담기','quiet')+btn('folderEdit',icon('pencil')+'폴더 수정','quiet'):btn('pickMany','선택','quiet','여러 명 선택')}</div>`+
  (!pick&&!s.seenTip?`<div class="tip"><b>줄</b>을 누르면 그 페르소나로 바뀌어요.<br>복제, 사진, 메모, 로어북은 <b>⋯</b> 안에 있어요.${btn('seenTip','알겠어요')}</div>`:'')+
  (pick?'':btn('useLast','','last'))+`<div id="scroll" class="${pick?'plain pickMode':''}"><div id="space"></div></div>`+
  (mode==='add'?btn('moveTo','담기','key'):mode==='pick'?`<div class="pair">${btn('join','한 사람으로 묶기','line')}${btn('chooseFolder','폴더로 옮기기','key')}</div>`:''));
@@ -147,12 +147,14 @@ export function openList(){
  const page=S.epoch;
  requestAnimationFrame(()=>setTimeout(()=>{if(page===S.epoch)refresh().catch(report)},0));
 }
-// Offer the persona that was used last time with the bot that is open now.
+// Suggest last time's persona, but only when the current one has never met the bot that is open now.
 function drawLast(){
  const b=find('.last');if(!b)return;
- const r=lastBot&&lastBot.id!==P.user_avatar?cache.get(lastBot.id):null;b.hidden=!r;if(!r)return;
+ const s=library(),k=key(),id=s.last[k],now=P.user_avatar,r=k&&id!==now&&!s.used[now]?.includes(k)?cache.get(id):null;
+ b.hidden=!r;if(!r)return;
+ const ctx=context(),bot=k.startsWith('group:')?ctx.groups?.find(g=>'group:'+g.id===k):ctx.characters.find(c=>c&&'character:'+c.avatar===k);
  b.dataset.id=r.id;intro(r);
- b.innerHTML=`<img alt="" src="${esc(thumb(r.id))}"><span><small>지난번에 ${esc(lastBot.name)} 만날 때</small>${esc(r.name)}${r.line?' · '+esc(r.line):''}</span><em>바꾸기</em>`;
+ b.innerHTML=`<img alt="" src="${esc(thumb(r.id))}"><span><small>지난번에 ${esc(bot?.name||'이 봇')} 만날 때</small>${esc(r.name)}${r.line?' · '+esc(r.line):''}</span><em>바꾸기</em>`;
 }
 function drawChips(){
  const s=library(),box=find('.chips');if(!box)return;
@@ -191,7 +193,6 @@ export async function refresh(prime=false){
  }
  for(const k of cache.keys())if(!live.has(k)){cache.delete(k);drafts.delete(k)}
  for(const id of picked)if(!live.has(id))picked.delete(id);
- const k=key();lastBot=k&&names.has(k)?{id:s.last[k],name:names.get(k)}:null;
  S.rows=next;originals.clear();
  for(const id in s.parents)if(live.has(id)){const top=rootOf(id,s);if(top!==id)originals.add(top)}
  if(S.screen==='list'){filter(false);drawLast()}
@@ -247,7 +248,7 @@ function group(list,flat){
  }
  return out;
 }
-let total=0,lastBot=null; // who was used last with the bot that is open now
+let total=0;
 
 function status(count=total){
  total=count;
@@ -783,6 +784,11 @@ function mount(){
   reload();
  });
  for(const n of ['PERSONA_UPDATED','PERSONA_RENAMED','PERSONA_LOCK_CHANGED'])listen(n,reload);
+ // Sending a message is what really pairs a persona with a bot, however it was selected.
+ listen('MESSAGE_SENT',()=>{
+  const id=P.user_avatar,k=key(),s=library();
+  if(k&&safe(id)&&!blocked.has(id)&&(s.last[k]!==id||!s.used[id]?.includes(k)))track(id);
+ });
  listen('CHAT_CHANGED',()=>{loreEpoch++;close();updateFace()});
  // Fill the list while the browser is idle so the first tap opens instantly.
  (window.requestIdleCallback||(f=>setTimeout(f,1500)))(()=>refresh(true).then(warm).catch(()=>{}),{timeout:3000});
