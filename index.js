@@ -2,7 +2,7 @@
 import * as P from '../../../personas.js';
 import {icon,css} from './ui.js';
 export {P,icon};
-export const VERSION='1.1.2';
+export const VERSION='1.1.3';
 
 export const context=()=>SillyTavern.getContext();
 export const power=()=>context().powerUserSettings;
@@ -23,14 +23,14 @@ export const S={epoch:0,screen:'',active:'',panel:null,rows:[]};
 export const blocked=new Set(),drafts=new Map(),cache=new Map();
 const loadEdit=()=>import('./edit.js'),loadVault=()=>import('./vault.js');
 const collator=new Intl.Collator('ko',{numeric:true});
-const HEIGHT=58;
+const ROW=56; // smallest row; rows with a long introduction grow to fit it
 let root,host,bodyHost,face,studio=null,changing=false,frame=0,sequence=0,loreEpoch=0,message=null;
 let visible=[],units=null,folder='',query='',favOnly=false,mode='',scrollTop=0,prepared='';
 const expanded=new Set(),picked=new Set();
 
 export function library(){
  const s=settings();
- for(const k of ['favorites','recent','last','extraBooks','folders','folderColors','locations','notes','fieldPrefs','origins','parents','families','used'])s[k]??={};
+ for(const k of ['favorites','recent','last','extraBooks','folders','folderColors','locations','notes','fieldPrefs','origins','parents','families','used','intros'])s[k]??={};
  s.order??=s.manualSort?'manual':'recent';
  return s;
 }
@@ -151,7 +151,7 @@ export function openList(){
 function drawLast(){
  const b=find('.last');if(!b)return;
  const r=lastBot&&lastBot.id!==P.user_avatar?cache.get(lastBot.id):null;b.hidden=!r;if(!r)return;
- b.dataset.id=r.id;r.line??=introduction(r.name,r.title,r.text);
+ b.dataset.id=r.id;intro(r);
  b.innerHTML=`<img alt="" src="${esc(thumb(r.id))}"><span><small>지난번에 ${esc(lastBot.name)} 만날 때</small>${esc(r.name)}${r.line?' · '+esc(r.line):''}</span><em>바꾸기</em>`;
 }
 function drawChips(){
@@ -200,7 +200,7 @@ export async function refresh(prime=false){
 // Build search text while idle so the first keystroke is not slow.
 function indexLater(){
  const list=S.rows,idle=window.requestIdleCallback;let i=0;if(!idle)return;
- const step=t=>{while(list===S.rows&&i<list.length&&t.timeRemaining()>2)searchText(list[i++]);if(list===S.rows&&i<list.length)idle(step)};
+ const step=t=>{while(list===S.rows&&i<list.length&&t.timeRemaining()>2){intro(list[i]);searchText(list[i++])};if(list===S.rows&&i<list.length)idle(step)};
  idle(step);
 }
 const searchText=r=>r.search??=(r.meta+' '+r.text).toLowerCase();
@@ -226,9 +226,9 @@ export function filter(reset=true){
  visible=group(sorted(list),flat);
  const box=find('#scroll'),space=find('#space');
  if(!mode)box.classList.toggle('plain',flat);
- box.style.height=`min(${Math.max(3,Math.min(6,Math.max(S.rows.length,visible.length)))*HEIGHT+6}px,46dvh)`;
- space.style.height=visible.length*HEIGHT+'px';if(reset)box.scrollTop=0;
- room=box.clientWidth-(flat?58:78)-(mode?34:50);
+ box.style.height=`min(${Math.max(3,Math.min(6,Math.max(S.rows.length,visible.length)))*60}px,46dvh)`;
+ room=box.clientWidth-(flat?58:78)-(mode?34:50);arrange();
+ space.style.height=bottom+'px';if(reset)box.scrollTop=0;
  space.dirty=true;status(list.length);paint();
 }
 // Collapse copies of the same person into one row. `units` keeps what a drag moves together.
@@ -267,17 +267,50 @@ let template;
 function newCard(){
  if(!template){
   template=document.createElement('div');template.className='card';
-  template.innerHTML=btn('grip',icon('grip-vertical'),'grip','끌어서 순서 바꾸기')+`<div class="pic"><img alt="" decoding="async">${icon('check')}</div><div class="who"><div class="top"><span class="orig">원본</span>${btn('use','','use')}<span class="fav">${icon('star')}</span><span class="memo">${icon('square-pen')}</span><small class="about"></small></div><div class="tags"></div></div>`+
+  template.innerHTML=btn('grip',icon('grip-vertical'),'grip','끌어서 순서 바꾸기')+`<div class="pic"><img alt="" decoding="async">${icon('check')}</div><div class="who"><div class="top"><span class="orig">원본</span>${btn('use','','use')}<span class="fav">${icon('star')}</span><small class="about"></small></div><div class="tags"></div></div>`+
   btn('expand','<span class="more"><b></b>'+icon('chevron-down')+'</span>','act fold')+btn('details',icon('ellipsis'),'act','복제, 사진, 메모, 로어북 등 더 보기')+`<span class="tick">${icon('check')}</span>`;
  }
  const el=template.cloneNode(true),q=s=>el.querySelector(s);
- el.p={img:q('img'),orig:q('.orig'),use:q('.use'),fav:q('.fav'),about:q('.about'),tags:q('.tags'),memo:q('.memo'),fold:q('.fold')};
+ el.p={img:q('img'),orig:q('.orig'),use:q('.use'),fav:q('.fav'),about:q('.about'),tags:q('.tags'),fold:q('.fold')};
  return el;
 }
 const put=(node,text)=>{if(node.textContent!==text)node.textContent=text};
 const more=list=>list.length?list[0]+(list.length>1?' +'+(list.length-1):''):'';
 // Show as many names as fit. Widths are estimated from the text so scrolling never forces a layout.
-let room=200;
+let room=200,bottom=0;
+const span=(t,cjk,latin)=>{let w=0;for(const c of t)w+=c===' '?latin*.6:c.charCodeAt(0)>0x2e7f?cjk:latin;return w};
+// A tidied Korean introduction is used only while the persona still says the same thing.
+export const intro=r=>{
+ if(r.line===null||r.line===undefined){r.raw=introduction(r.name,r.title,r.text);const k=settings().intros?.[r.id];r.line=k?.src===r.raw&&k.ko?k.ko:r.raw}
+ return r.line;
+};
+export function resetIntros(){for(const r of cache.values()){r.line=null;r.width=undefined}}
+const CJK=11.4,LATIN=6.5;
+// Shorten a long introduction without a model: drop asides, then end at the last natural break that fits.
+function brief(text,max){
+ const t=text.replace(/\s*[(（\[][^)）\]]*[)）\]]/g,'').trim()||text;
+ if(span(t,CJK,LATIN)<=max)return t;
+ let end=0;
+ const breaks=/\s*[.。;；|\/·,，、—–]|\s-\s|\s(?:who|which|that|and|with|while|where|but|as well as)\s|(?:이자|이며|이고|하며|하고|지만)\s|\s(?:겸|및|그리고)\s/g;
+ for(const m of t.matchAll(breaks)){if(span(t.slice(0,m.index),CJK,LATIN)>max)break;if(m.index>3)end=m.index}
+ if(end)return t.slice(0,end).trim();
+ let cut=t.length;while(cut>1&&span(t.slice(0,cut),CJK,LATIN)>max-12)cut--;
+ const space=t.lastIndexOf(' ',cut);
+ return t.slice(0,space>cut*.6?space:cut).trim()+'…';
+}
+// Decide where each introduction goes and how tall the row is, from estimated text widths.
+function arrange(){
+ const s=settings();let y=0;
+ for(const v of visible){
+  const r=v.r,free=room-(v.size?54:0);
+  const name=span(r.name,14.2,8.4)+8+(originals.has(r.id)&&!(v.size&&!v.open)?36:0)+(s.favorites[r.id]?18:0);
+  let about=r.width??=span(intro(r),CJK,LATIN);v.text=r.line;
+  if(name+about>free&&about*1.08>free*2){v.text=brief(r.line,free*1.85);about=span(v.text,CJK,LATIN)}
+  v.lines=!about||name+about<=free?0:about*1.08>free?2:1;
+  v.top=y;v.h=Math.max(ROW,38+v.lines*17+(r.bots.length||r.books.length?20:0));y+=v.h;
+ }
+ bottom=y;
+}
 const wide=t=>{let w=17;for(const c of t)w+=c.charCodeAt(0)>0x2e7f?10.8:6.6;return w};
 function tagLine(r,space){
  const bots=r.bots.length?[more(r.bots)]:[],out=bots.map(n=>`<span class="tag bot">${esc(n)}</span>`);
@@ -292,20 +325,23 @@ function tagLine(r,space){
 }
 function fill(el,i){
  const {r,child,size,open:isOpen}=visible[i],p=el.p,s=settings(),on=mode?picked.has(r.id):r.id===P.user_avatar;
- el.i=i;el.item=visible[i];el.dataset.id=r.id;el.style.top=i*HEIGHT+'px';
- el.className='card'+(on?' on':'')+(child?' child':'');
+ el.i=i;el.item=visible[i];el.dataset.id=r.id;el.style.top=visible[i].top+'px';el.style.height=visible[i].h+'px';el.style.setProperty('--n',visible[i].lines);
+ el.className='card'+(on?' on':'')+(child?' child':'')+(visible[i].lines?' tall':'');
  const src=thumb(r.id);if(p.img.getAttribute('src')!==src)p.img.src=src;
  put(p.use,r.name);p.use.setAttribute('aria-label',r.name+(mode?' 고르기':'(으)로 바꾸기'));p.use.setAttribute('aria-pressed',String(on));
- p.orig.hidden=!originals.has(r.id)||!!(size&&!isOpen);p.memo.hidden=!s.notes[r.id];p.memo.title=s.notes[r.id]||'';p.fav.hidden=!s.favorites[r.id];
- put(p.about,r.line??=introduction(r.name,r.title,r.text));
+ p.orig.hidden=!originals.has(r.id)||!!(size&&!isOpen);p.fav.hidden=!s.favorites[r.id];
+ put(p.about,visible[i].text);p.about.title=r.raw;
  const tags=tagLine(r,room-(size?54:0));if(p.tags.html!==tags){p.tags.innerHTML=p.tags.html=tags;p.tags.title=[...r.bots,...r.books].join(', ')}
  p.fold.hidden=!size;
  if(size){const label='같은 사람 '+size+'개 '+(isOpen?'접기':'펼치기');p.fold.setAttribute('aria-expanded',String(!!isOpen));p.fold.setAttribute('aria-label',label);p.fold.title=label;put(p.fold.querySelector('b'),isOpen?'':'+'+(size-1))}
 }
 function paint(){
  if(S.screen!=='list')return;
- const box=find('#scroll'),space=find('#space'),n=Math.ceil(box.clientHeight/HEIGHT)+4;
- const lo=Math.max(0,Math.floor(box.scrollTop/HEIGHT)-2),hi=Math.min(visible.length,lo+n),dirty=space.dirty;
+ const box=find('#scroll'),space=find('#space'),n=Math.ceil(box.clientHeight/ROW)+5,from=box.scrollTop-ROW*2,to=box.scrollTop+box.clientHeight+ROW*2;
+ let lo=0,hi=visible.length;
+ while(lo<hi){const mid=lo+hi>>1;if(visible[mid].top+visible[mid].h<from)lo=mid+1;else hi=mid}
+ for(hi=lo;hi<visible.length&&hi-lo<n&&visible[hi].top<to;)hi++;
+ const dirty=space.dirty;
  if(!dirty&&space.lo===lo&&space.hi===hi)return;
  space.dirty=false;space.lo=lo;space.hi=hi;
  const pool=space.pool??=[];
@@ -324,20 +360,20 @@ function introduction(name,title,text){
  const clean=v=>String(v||'').replace(/^[\s#>*_`~•·-]+/,'').replace(/[*_`~]/g,'').replace(/[\[\]【】]/g,'').trim();
  const isName=v=>!v||v===clean(name)||/^(이름|성명|이름표|name|full name|기본 정보|프로필|profile|persona|페르소나|캐릭터)(\s*[:：|]|$)/i.test(v)||/^\{\{user\}\}$/i.test(v);
  const fromTitle=clean(title);
- if(!isName(fromTitle)&&!/^#/.test(String(title||'').trim()))return display(fromTitle.replace(/^(?:occupation|job|직업)\s*[:：]\s*/i,'')).slice(0,90);
+ if(!isName(fromTitle)&&!/^#/.test(String(title||'').trim()))return display(fromTitle.replace(/^(?:occupation|job|직업)\s*[:：]\s*/i,'')).slice(0,160);
  let fallback='',pending=false,skip=false;
  for(const src of text.slice(0,8192).split(/\r?\n/)){
   const v=clean(src);if(!v)continue;
   const job=v.match(/^(?:직업|역할|신분|한\s*줄\s*소개|occupation|role|job)(?:\s*[:：|]\s*(.*))?$/i);
-  if(job){if(job[1]&&!isName(job[1]))return display(job[1]).slice(0,90);pending=true;skip=false;continue}
+  if(job){if(job[1]&&!isName(job[1]))return display(job[1]).slice(0,160);pending=true;skip=false;continue}
   if(isName(v)){pending=false;skip=/^(이름|성명|name|full name)$/i.test(v);continue}
   if(/^\s*#/.test(src)){pending=false;skip=false;continue}
-  if(pending&&!/[:：]/.test(v))return display(v).slice(0,90);
+  if(pending&&!/[:：]/.test(v))return display(v).slice(0,160);
   pending=false;
   if(skip){skip=false;continue}
   if(!fallback&&v.length>3&&!/^[\s-=|]+$/.test(v))fallback=v;
  }
- return pending?'':display(fallback).slice(0,90);
+ return pending?'':display(fallback).slice(0,160);
 }
 
 /* ---------- ordering by handle ---------- */
@@ -366,9 +402,10 @@ function installDrag(){
   const rect=d.box.getBoundingClientRect(),edge=d.y<rect.top+26?-1:d.y>rect.bottom-26?1:0;
   if(edge)d.box.scrollTop+=edge*7;
   const y=d.y-rect.top+d.box.scrollTop;
-  d.ghost.style.top=y-HEIGHT/2+'px';
-  let to=units.findIndex(u=>y<(u.start+u.count/2)*HEIGHT);if(to<0)to=units.length;
-  d.to=to;d.line.style.top=(to<units.length?units[to].start:visible.length)*HEIGHT+'px';
+  d.ghost.style.top=y-d.ghost.offsetHeight/2+'px';
+  const head=u=>visible[u.start].top,foot=u=>{const v=visible[u.start+u.count-1];return v.top+v.h};
+  let to=units.findIndex(u=>y<(head(u)+foot(u))/2);if(to<0)to=units.length;
+  d.to=to;d.line.style.top=(to<units.length?head(units[to]):bottom)+'px';
   d.raf=edge?requestAnimationFrame(draw):0;
  };
  root.addEventListener('pointerdown',e=>{
@@ -480,7 +517,7 @@ export function details(id){
  const from=top!==id?nameOf(top):o?.rootName&&o.rootName!==nameOf(id)?o.rootName:'';
  const facts=[from&&'원본 · '+from,o?.partner&&'만들 때 봇 · '+o.partner,originBooks(o)&&'만들 때 로어북 · '+originBooks(o)].filter(Boolean);
  const tag=(list,cls)=>list.map(n=>`<span class="tag ${cls}">${esc(n)}</span>`).join('');
- setScreen('details',header(nameOf(id))+NOTICE+`<div class="hero"><img alt="" src="${esc(thumb(id))}"><div><small>${esc(r?.line??introduction(nameOf(id),d.title,text))}</small><div class="tags">${originals.has(id)?'<span class="orig">원본</span>':''}${tag(r?.bots||[],'bot')}<span id="bookTags" class="tags" style="margin:0">${tag(allBooks(id),'book')}</span></div></div></div>
+ setScreen('details',header(nameOf(id))+NOTICE+`<div class="hero"><img alt="" src="${esc(thumb(id))}"><div><small>${esc(r?intro(r):introduction(nameOf(id),d.title,text))}</small><div class="tags">${originals.has(id)?'<span class="orig">원본</span>':''}${tag(r?.bots||[],'bot')}<span id="bookTags" class="tags" style="margin:0">${tag(allBooks(id),'book')}</span></div></div></div>
 <div class="quick">${btn('copy',icon('square-plus')+'<span>복제</span>')}${btn('photos',icon('camera')+'<span>사진</span>')}${btn('oneFolder',icon('folder')+`<span>${esc(where||'폴더')}</span>`)}${btn('fav',icon('star')+'<span>즐겨찾기</span>',s.favorites[id]?'yes':'')}</div>
 <label class="lab" for="memo">메모<small>나만 봐요. AI에게 보내지 않아요</small></label><textarea id="memo" rows="2" placeholder="예: 겨울 배경 채팅용">${esc(s.notes[id])}</textarea>
 <div class="lab">설명</div><pre tabindex="0">${esc(text||'설명이 없어요.')}</pre>${text.trim()?translationBox():''}
@@ -521,7 +558,7 @@ export function invalidate(id){
  blocked.add(id);cache.delete(id);drafts.delete(id);picked.delete(id);originals.delete(id);
  // Copies of a removed copy keep pointing at the remaining original.
  for(const k in s.parents)if(s.parents[k]===id){if(up)s.parents[k]=up;else delete s.parents[k]}
- for(const g of ['extraBooks','locations','families','parents','origins','notes','fieldPrefs','favorites','recent','used'])delete s[g][id];
+ for(const g of ['extraBooks','locations','families','parents','origins','notes','fieldPrefs','favorites','recent','used','intros'])delete s[g][id];
  for(const k in s.last)if(s.last[k]===id)delete s.last[k];
  if(Array.isArray(s.manualOrder))s.manualOrder=s.manualOrder.filter(k=>k!==id);
  // A reused filename must not read the previous owner's photo references.
@@ -578,7 +615,7 @@ function preferences(){
  setScreen('preferences',header('설정')+NOTICE+`<label class="set">입력창에 얼굴 보이기<input type="checkbox" id="showFace"${s.showFace!==false?' checked':''}></label>
 <label class="set">목록 순서<select id="order"><option value="recent">최근에 쓴 순</option><option value="name">이름순</option><option value="manual">내가 끌어 놓은 순</option></select></label>
 <label class="set">번역·제안에 쓸 AI<select id="profile"><option value="">지금 연결된 모델</option>${profiles.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>
-${btn('bin','<span>지운 페르소나 되살리기</span>'+icon('chevron-right'),'go')}<small style="margin-top:10px">v${VERSION}</small>`);
+${btn('tidy','<span>소개를 짧은 한국어로 정리<small>목록에 보이는 한 줄만 바뀌어요</small></span>'+icon('sparkles'),'go')}${btn('bin','<span>지운 페르소나 되살리기</span>'+icon('chevron-right'),'go')}<small style="margin-top:10px">v${VERSION}</small>`);
  find('#order').value=s.order;
  const p=find('#profile');p.value=s.profile||'';
  if(p.selectedIndex<0){p.add(new Option('사라진 프로필',s.profile));p.value=s.profile}
@@ -590,7 +627,7 @@ async function act(button){
  if(a==='close')return close();
  if(a==='translate')return translate();
  if(changing)return;
- changing=true;
+ changing=true;message=null;
  try{
   switch(a){
    case 'list':openList();break;
@@ -634,6 +671,7 @@ async function act(button){
    case 'preferences':preferences();break;
    case 'seenTip':s.seenTip=true;save();button.closest('.tip').remove();break;
    case 'delete':if(armed(button,'한 번 더 누르면 지워요'))await (await loadVault()).remove(id);break;
+   case 'tidy':await (await loadEdit()).tidy(button);break;
    case 'photos':await (await loadVault()).gallery(id);break;
    case 'bin':await (await loadVault()).bin();break;
    default:if(button.dataset.vault)await (await loadVault()).act(a,button,id);else await studio?.act(a,button);
@@ -673,7 +711,7 @@ export function reloadFace(){face.state='';updateFace()}
 // Fetch the first pictures and build the row template ahead of the first tap.
 function warm(){
  if(S.screen)return;
- newCard();for(const r of sorted(S.rows).slice(0,8)){new Image().src=thumb(r.id);r.line??=introduction(r.name,r.title,r.text)}
+ newCard();for(const r of sorted(S.rows).slice(0,8)){new Image().src=thumb(r.id);intro(r)}
 }
 function installMenu(){
  const show=()=>{if(S.screen)close();open(true)};
