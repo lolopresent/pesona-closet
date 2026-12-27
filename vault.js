@@ -100,15 +100,19 @@ export async function create(data,blob){
  if(data.album?.length)try{await io('album/'+id,data.album)}catch{toastr.warning('페르소나는 만들었지만 사진 보관함은 복사하지 못했어요.')}
  save();return id;
 }
-async function keep(file){
+async function convert(file){
  if(file.size>32*1024*1024)fail('사진당 32MB까지 가능해요.');
- const bitmap=await createImageBitmap(file),scale=Math.min(1,1200/Math.max(bitmap.width,bitmap.height));
+ const bitmap=await createImageBitmap(file).catch(()=>fail('이 사진은 열 수 없어요. 다른 사진을 넣어 주세요.')),scale=Math.min(1,1200/Math.max(bitmap.width,bitmap.height));
  const draw=(w,h,type,q,crop)=>{const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');
   crop?x.drawImage(bitmap,(bitmap.width-crop)/2,(bitmap.height-crop)/2,crop,crop,0,0,w,h):x.drawImage(bitmap,0,0,w,h);return new Promise(ok=>c.toBlob(ok,type,q))};
  const full=await draw(Math.max(1,Math.round(bitmap.width*scale)),Math.max(1,Math.round(bitmap.height*scale)),'image/png');
  const tiny=await draw(144,144,'image/webp',.87,Math.min(bitmap.width,bitmap.height));bitmap.close();
  if(!full||!tiny)fail('이미지 변환에 실패했어요.');
- const k=token();await io('full/'+k,full);await io('tiny/'+k,tiny);return k;
+ return {full,tiny};
+}
+export const portrait=async file=>(await convert(file)).full;
+async function keep(file){
+ const {full,tiny}=await convert(file),k=token();await io('full/'+k,full);await io('tiny/'+k,tiny);return k;
 }
 export async function gallery(id){
  S.active=id;

@@ -1,5 +1,5 @@
 // Copying a persona and asking the model to adapt it. Loaded the first time a copy is made.
-import {P,S,settings,library,context,power,esc,token,desc,nameOf,key,icon,btn,find,fail,save,blocked,drafts,header,NOTICE,setScreen,notify,flash,report,extraBooks,setExtras,bookNames,bookPicker,bookLabels,captureOrigin,rootOf,select,showResult,translationBox,clearTranslation,ask as request,intro,resetIntros,armed} from './index.js';
+import {P,S,settings,library,context,power,esc,token,desc,nameOf,key,icon,btn,find,fail,save,blocked,drafts,header,NOTICE,setScreen,notify,flash,report,extraBooks,setExtras,bookNames,bookPicker,bookLabels,captureOrigin,rootOf,select,showResult,grow,translationBox,clearTranslation,ask as request,intro,resetIntros,armed} from './index.js';
 import {original,albumRead,create,live} from './vault.js';
 
 let now=null;
@@ -24,13 +24,14 @@ export function edit(id){
  const d=kept||{name:nameOf(id),text:source},labels=bookLabels(id);
  setScreen('edit',header(nameOf(id)+' 복제')+NOTICE+`<label class="lab" for="name">이름</label><input id="name" value="${esc(d.name)}">
 <div class="lab">로어북<small>새 세계관의 책을 고르세요</small></div><div id="books"></div>
-<label class="lab" for="draft">설명</label><textarea id="draft" rows="6">${esc(d.text)}</textarea>${btn('ask',icon('sparkles')+'AI로 새 세계관에 맞추기','line')}
+<label class="lab" for="draft">설명</label><textarea id="draft" rows="2">${esc(d.text)}</textarea>${btn('ask',icon('sparkles')+'AI로 새 세계관에 맞추기','line')}
 <div id="proposal"></div><div id="tools">${translationBox()}</div>${btn('save','저장하고 사용','key')}`);
  now=mine;
  find('#translation .bar').insertAdjacentHTML('beforeend',btn('undo',icon('rotate-ccw')+'되돌리기','quiet'));
  bookPicker(find('#books'),labels,now.books,()=>{});
  notify(kept?'고치던 내용을 이어서 열었어요. 되돌리기를 누르면 처음부터예요.':'원본은 그대로 남아요.');
- find('#draft').oninput=()=>{now.proposal=null;clearTranslation();find('#proposal').replaceChildren()};
+ grow(find('#draft'),170);
+ find('#draft').oninput=()=>{grow(find('#draft'));now.proposal=null;clearTranslation();find('#proposal').replaceChildren()};
 }
 export function leave(){
  if(now&&S.screen==='edit'&&find('#draft')&&!blocked.has(now.id)){
@@ -51,6 +52,7 @@ export async function act(a){
  else if(a==='undo'){
   const back=now.undo!==undefined;
   find('#draft').value=back?now.undo:now.initial;if(!back)find('#name').value=nameOf(now.id);
+  grow(find('#draft'),170);
   now.undo=undefined;now.proposal=null;clearTranslation();find('#proposal').replaceChildren();
   notify(back?'바로 전 내용으로 되돌렸어요.':'원본 내용으로 되돌렸어요.');
  }
@@ -226,7 +228,7 @@ function fieldEditor(form){
    for(const f of [...fields].reverse())if(f.changed)next.splice(f.start,f.end-f.start,...(f.prefix+f.value).split('\n'));
    const text=next.join('\n');
    if(text!==source){
-    now.undo=source;now.proposal=null;clearTranslation();find('#draft').value=text;find('#proposal').replaceChildren();
+    now.undo=source;now.proposal=null;clearTranslation();find('#draft').value=text;grow(find('#draft'),170);find('#proposal').replaceChildren();
     let shift=0;const parsed=parseFields(next);
     for(const f of fields){
      const size=f.changed?f.value.split('\n').length:f.end-f.start,start=f.start+shift;
@@ -281,7 +283,7 @@ async function generate(){
 function apply(){
  const {changes,lines}=now.proposal,next=lines.slice();clearTranslation();
  for(const c of changes)if(c.on)next[c.index]=c.text;
- find('#draft').value=next.filter((l,i)=>!(l===''&&lines[i]!=='')).join('\n');
+ find('#draft').value=next.filter((l,i)=>!(l===''&&lines[i]!=='')).join('\n');grow(find('#draft'),170);
 }
 
 /* ---------- comparing ---------- */

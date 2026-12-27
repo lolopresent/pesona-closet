@@ -2,7 +2,7 @@
 import * as P from '../../../personas.js';
 import {icon,css} from './ui.js';
 export {P,icon};
-export const VERSION='1.1.5';
+export const VERSION='1.2.0';
 
 export const context=()=>SillyTavern.getContext();
 export const power=()=>context().powerUserSettings;
@@ -15,13 +15,13 @@ export const desc=id=>power().persona_descriptions[id]||{};
 export const nameOf=id=>power().personas[id]||id;
 export const thumb=id=>context().getThumbnailUrl('persona',id);
 export const key=()=>{const c=P.getCurrentConnectionObj();return c?c.type+':'+c.id:''};
-export const fail=message=>{throw new Error(message)};
+export const fail=message=>{throw Object.assign(new Error(message),{plain:true})}; // plain: already written for the user
 export const save=()=>context().saveSettingsDebounced();
 export const btn=(action,html,cls='',label='')=>`<button type="button" data-action="${action}" class="${cls}"${label?` aria-label="${esc(label)}" title="${esc(label)}"`:''}>${html}</button>`;
 export const find=selector=>root.querySelector(selector);
 export const S={epoch:0,screen:'',active:'',panel:null,rows:[]};
 export const blocked=new Set(),drafts=new Map(),cache=new Map();
-const loadEdit=()=>import('./edit.js'),loadVault=()=>import('./vault.js');
+const loadEdit=()=>import('./edit.js'),loadVault=()=>import('./vault.js'),loadCreate=()=>import('./create.js');
 const collator=new Intl.Collator('ko',{numeric:true});
 const ROW=56; // smallest row; rows with a long introduction grow to fit it
 let root,host,bodyHost,face,studio=null,changing=false,frame=0,sequence=0,loreEpoch=0,message=null;
@@ -84,9 +84,9 @@ export function flash(text){
  const mine=message={text};notify(text);
  setTimeout(()=>{if(message!==mine)return;message=null;if(S.screen==='list')status()},5000);
 }
-export function report(e){flash('처리하지 못했어요. '+(e?.message||'다시 시도해 주세요.'))}
-export function header(title,back='list'){
- return `<header>${back?btn(back,icon('arrow-left'),'ic','뒤로'):''}<b>${back?'':icon('shirt')}<span>${esc(title)}</span></b>${back?'':btn('preferences',icon('settings'),'ic','설정')}${btn('close',icon('x'),'ic','닫기')}</header>`;
+export function report(e){flash(e?.plain?e.message:'처리하지 못했어요. '+(e?.message||'다시 시도해 주세요.'))}
+export function header(title,back='list',mark=''){
+ return `<header>${back?btn(back,icon('arrow-left'),'ic','뒤로'):''}<b>${back?'':icon('shirt')}<span>${esc(title)}</span>${mark?`<i>${icon('check')}${mark}</i>`:''}</b>${back?'':btn('preferences',icon('settings'),'ic','설정')}${btn('close',icon('x'),'ic','닫기')}</header>`;
 }
 export const NOTICE='<small id="notice" role="status"></small>';
 export function setScreen(name,html){
@@ -135,7 +135,7 @@ export function openList(){
  setScreen('list',(pick?header(mode==='add'?'「'+target+'」에 담기':'선택','cancelPick'):header('페르소나 클로젯',''))+
  `<div class="find"><label>${icon('search')}<input id="search" type="search" placeholder="이름, 봇, 로어북, 메모" aria-label="페르소나 검색" value="${esc(query)}"></label>${pick?'':btn('favOnly',icon('star'),'ic','즐겨찾기만 보기')}</div>`+
  (pick?'':'<nav class="chips" aria-label="폴더"></nav><div id="maker"></div>')+
- `<div class="bar">${NOTICE}${pick?'':folder&&folder!=='none'?btn('addHere',icon('plus')+'담기','quiet')+btn('folderEdit',icon('pencil')+'폴더 수정','quiet'):btn('pickMany','선택','quiet','여러 명 선택')}</div>`+
+ `<div class="bar">${NOTICE}${pick?'':btn('create',icon('plus'),'quiet mark','새 페르소나 만들기')}${pick?'':folder&&folder!=='none'?btn('addHere','담기','quiet')+btn('folderEdit','수정','quiet','폴더 수정'):btn('pickMany','선택','quiet','여러 명 선택')}</div>`+
  (!pick&&!s.seenTip?`<div class="tip"><b>줄</b>을 누르면 그 페르소나로 바뀌어요.<br>복제, 사진, 메모, 로어북은 <b>⋯</b> 안에 있어요.${btn('seenTip','알겠어요')}</div>`:'')+
  (pick?'':btn('useLast','','last'))+`<div id="scroll" class="${pick?'plain pickMode':''}"><div id="space"></div></div>`+
  (mode==='add'?btn('moveTo','담기','key'):mode==='pick'?`<div class="pair">${btn('join','한 사람으로 묶기','line')}${btn('chooseFolder','폴더로 옮기기','key')}</div>`:''));
@@ -522,19 +522,51 @@ export function details(id){
  const facts=[from&&'원본 · '+from,o?.partner&&'만들 때 봇 · '+o.partner,originBooks(o)&&'만들 때 로어북 · '+originBooks(o)].filter(Boolean);
  const tag=(list,cls)=>list.map(n=>`<span class="tag ${cls}">${esc(n)}</span>`).join('');
  const memo=s.notes[id]||'';
- setScreen('details',header(nameOf(id))+NOTICE+`<div class="hero"><img alt="" src="${esc(thumb(id))}"><div><div class="top">${originals.has(id)?'<span class="orig">원본</span>':''}${btn('memo',icon('square-pen'),'memo'+(memo?' yes':''),memo?'메모 보기':'메모 쓰기')}</div><small>${esc(r?intro(r):introduction(nameOf(id),d.title,text))}</small><div class="tags">${tag(r?.bots||[],'bot')}<span id="bookTags" class="tags" style="margin:0">${tag(allBooks(id),'book')}</span></div></div></div>
-<div id="memoBox" hidden><textarea id="memo" rows="3" aria-label="메모" placeholder="나만 보는 메모예요. AI에게 보내지 않아요.">${esc(memo)}</textarea></div>
+ setScreen('details',header(nameOf(id),'list',active?'현재 페르소나':'')+NOTICE+`<div class="hero"><img alt="" src="${esc(thumb(id))}"><div><div class="top">${originals.has(id)?'<span class="orig">원본</span>':''}${btn('memo',icon('square-pen'),'memo'+(memo?' yes':''),memo?'메모 보기':'메모 쓰기')}</div><small>${esc(r?intro(r):introduction(nameOf(id),d.title,text))}</small><div class="tags">${tag(r?.bots||[],'bot')}<span id="bookTags" class="tags" style="margin:0">${tag(allBooks(id),'book')}</span></div></div></div>
+<div id="memoBox" hidden><textarea id="memo" rows="1" aria-label="메모" placeholder="나만 보는 메모예요. AI에게 보내지 않아요.">${esc(memo)}</textarea></div>
 <div class="quick">${btn('copy',icon('square-plus')+'<span>복제</span>')}${btn('photos',icon('camera')+'<span>사진</span>')}${btn('oneFolder',icon('folder')+`<span>${esc(where||'폴더')}</span>`)}${btn('fav',icon('star')+'<span>즐겨찾기</span>',s.favorites[id]?'yes':'')}</div>
-<details class="box"><summary>설명<small>${esc(text.replace(/[#*_`>\s]+/g,' ').trim().slice(0,80)||'없음')}</small>${icon('chevron-down')}</summary><pre tabindex="0">${esc(text||'설명이 없어요.')}</pre>${text.trim()?translationBox():''}</details>
+<details class="box" id="textMenu"><summary>이름·설명<small>${esc(text.replace(/[#*_`>\s]+/g,' ').trim().slice(0,80)||'없음')}</small>${icon('chevron-down')}</summary><input id="newName" aria-label="이름" autocomplete="off"><textarea id="newText" rows="2" aria-label="설명" placeholder="어떤 사람인지 적어 주세요"></textarea><div class="pair" id="textSave" hidden>${btn('resetText','되돌리기','line')}${btn('saveText','저장','key')}</div>${text.trim()?translationBox():''}</details>
 <details class="box" id="bookMenu"><summary>로어북<small></small>${icon('chevron-down')}</summary><div></div></details>`+
  (facts.length||mates>1?`<details class="box"><summary>기록${mates>1?'<small>같은 사람 '+mates+'개</small>':''}${icon('chevron-down')}</summary>${facts.map(f=>`<small>${esc(f)}</small>`).join('')}${mates>1?btn('leaveGroup','이 묶음에서 빼기','line'):''}</details>`:'')+
- `<div class="pair">${btn('delete','지우기','line'+(active?' dim':''))}${btn('use',active?'쓰는 중':'쓰기','key')}</div>`);
- find('[data-action=use]').disabled=active;
+ (active?'':`<div class="pair">${btn('delete','페르소나 삭제','line')}${btn('use','이 페르소나로 바꾸기','key')}</div>`));
+ textEditor(id);
  const chosen=allBooks(id),menu=find('#bookMenu'),sum=()=>menu.querySelector('small').textContent=chosen.length?chosen.length+'권':'없음';
  sum();menu.ontoggle=()=>{if(menu.open&&!menu.ready){menu.ready=true;bookPicker(menu.lastElementChild,bookLabels(id),chosen,()=>{
   if(blocked.has(id)||S.active!==id)return;
   setBooks(id,chosen);sum();find('#bookTags').innerHTML=tag(chosen,'book');
  })}};
+}
+// Name and description are edited in place; unsaved text survives leaving the screen.
+const edits=new Map();
+function textEditor(id){
+ const name=find('#newName'),text=find('#newText'),menu=find('#textMenu'),base=nameOf(id)+'\n'+(desc(id).description||'');
+ let kept=edits.get(id);if(kept&&kept.base!==base){edits.delete(id);kept=null}
+ const show=v=>{name.value=v.name;text.value=v.text};
+ const changed=()=>{const on=name.value+'\n'+text.value!==base;find('#textSave').hidden=!on;if(on)edits.set(id,{base,name:name.value,text:text.value});else edits.delete(id);return on};
+ show(kept||{name:nameOf(id),text:desc(id).description||''});
+ name.oninput=changed;text.oninput=()=>{changed();clearTranslation();grow(text)};
+ menu.ontoggle=()=>{if(menu.open)grow(text)};
+ menu.reset=()=>{show({name:nameOf(id),text:desc(id).description||''});changed();clearTranslation();grow(text)};
+ if(kept){menu.open=true;changed();notify('저장하지 않은 글이 남아 있어요.')}
+}
+async function saveText(id,button){
+ const name=find('#newName').value.trim(),text=find('#newText').value,old=nameOf(id),ctx=context(),p=power(),active=P.user_avatar===id;
+ if(!name)fail('이름을 적어 주세요.');
+ if(blocked.has(id))return;
+ button.disabled=true;
+ (p.persona_descriptions[id]??={description:'',position:0,depth:2,role:0,lorebook:'',title:''}).description=text;
+ p.personas[id]=name;edits.delete(id);
+ if(active){
+  p.persona_description=text;
+  if(name!==old)(await import('../../../../script.js')).setUserName(name,{toastPersonaNameChange:false});
+  P.setPersonaDescription();
+ }
+ save();
+ const send=(event,data)=>event?ctx.eventSource.emit(event,data):null;
+ if(name!==old)await send(ctx.eventTypes.PERSONA_RENAMED,{avatarId:id,oldName:old,newName:name});
+ await send(ctx.eventTypes.PERSONA_UPDATED,id);
+ updateFace();await refresh();
+ if(S.screen==='details'&&S.active===id){details(id);flash('저장했어요')}
 }
 async function confirmUse(id){
  if(!safe(id)||blocked.has(id))return;
@@ -559,7 +591,7 @@ export function invalidate(id){
  if(!safe(id)||blocked.has(id))return;
  loreEpoch++;sequence++;
  const s=library(),up=s.parents[id];
- blocked.add(id);cache.delete(id);drafts.delete(id);picked.delete(id);originals.delete(id);
+ blocked.add(id);cache.delete(id);drafts.delete(id);edits.delete(id);picked.delete(id);originals.delete(id);
  // Copies of a removed copy keep pointing at the remaining original.
  for(const k in s.parents)if(s.parents[k]===id){if(up)s.parents[k]=up;else delete s.parents[k]}
  for(const g of ['extraBooks','locations','families','parents','origins','notes','fieldPrefs','favorites','recent','used','intros'])delete s[g][id];
@@ -595,7 +627,7 @@ export async function ask(id,messages,length,signal){
 async function translate(){
  const box=find('#translation'),out=box.querySelector('pre'),button=box.querySelector('button'),state=box.querySelector('small');
  if(translator||!out.hidden){clearTranslation();return}
- const profile=settings().profile||'',text=find('#draft')?.value??desc(S.active).description;
+ const profile=settings().profile||'',text=(find('#draft')||find('#newText'))?.value??desc(S.active).description;
  if(!text?.trim())return;
  const k=profile+'\n'+text,c=translator=new AbortController(),timer=setTimeout(()=>c.abort(),90000);
  button.innerHTML=icon('x')+'그만두기';state.textContent='번역하는 중…';
@@ -641,8 +673,11 @@ async function act(button){
    case 'useLast':await switchTo(button.dataset.id);break;
    case 'expand':{const k=card.item.k;expanded.has(k)?expanded.delete(k):expanded.add(k);filter(false);break}
    case 'details':case 'back':details(id);break;
-   case 'memo':{const box=find('#memoBox');box.hidden=!box.hidden;button.setAttribute('aria-expanded',String(!box.hidden));if(!box.hidden)find('#memo').focus();break}
+   case 'memo':{const box=find('#memoBox');box.hidden=!box.hidden;button.setAttribute('aria-expanded',String(!box.hidden));if(!box.hidden){grow(find('#memo'));find('#memo').focus()}break}
+   case 'create':{const page=S.epoch;studio=await loadCreate();if(page===S.epoch)studio.compose();break}
    case 'copy':{const page=S.epoch;studio=await loadEdit();if(page===S.epoch)studio.edit(id);break}
+   case 'saveText':await saveText(id,button);break;
+   case 'resetText':find('#textMenu').reset();break;
    case 'fav':if(s.favorites[id])delete s.favorites[id];else s.favorites[id]=true;save();button.classList.toggle('yes');break;
    case 'favOnly':message=null;favOnly=!favOnly;button.setAttribute('aria-pressed',String(favOnly));filter();break;
    case 'browse':folder=button.dataset.folder;scrollTop=0;openList();break;
@@ -676,8 +711,8 @@ async function act(button){
    case 'preferences':preferences();break;
    case 'seenTip':s.seenTip=true;save();button.closest('.tip').remove();break;
    case 'delete':
-    if(P.user_avatar===id){flash('쓰는 중에는 지울 수 없어요. 먼저 다른 페르소나로 바꿔 주세요.');break}
-    if(armed(button,'한 번 더 누르기'))await (await loadVault()).remove(id);break;
+    if(P.user_avatar===id){flash('사용 중에는 삭제할 수 없어요. 먼저 다른 페르소나로 바꿔 주세요.');break}
+    if(armed(button,'한 번 더 누르면 삭제'))await (await loadVault()).remove(id);break;
    case 'tidy':await (await loadEdit()).tidy(button);break;
    case 'photos':await (await loadVault()).gallery(id);break;
    case 'bin':await (await loadVault()).bin();break;
@@ -761,7 +796,7 @@ function mount(){
   const t=e.target;
   if(t.id==='search'){query=t.value;message=null;cancelAnimationFrame(root.typing);root.typing=requestAnimationFrame(()=>filter())}
   else if(t.id==='memo'&&!blocked.has(S.active)){
-   const s=library(),id=S.active;if(t.value)s.notes[id]=t.value;else delete s.notes[id];save();
+   const s=library(),id=S.active;if(t.value)s.notes[id]=t.value;else delete s.notes[id];save();grow(t);
    find('.memo')?.classList.toggle('yes',!!t.value);
   }
  });
@@ -800,11 +835,16 @@ function mount(){
  // Fill the list while the browser is idle so the first tap opens instantly.
  (window.requestIdleCallback||(f=>setTimeout(f,1500)))(()=>refresh(true).then(warm).catch(()=>{}),{timeout:3000});
 }
-/** Called by edit.js after a copy was stored. */
+export const currentFolder=()=>library().folders[folder]?folder:'';
+// Text boxes start small and follow what is written, up to a limit.
+export function grow(t,max=innerHeight*.4){
+ t.style.height='auto';const h=t.scrollHeight;t.style.height=Math.min(h,max)+'px';t.style.overflowY=h>max?'auto':'hidden';position();
+}
+/** Called by edit.js and create.js after a persona was stored. */
 export function showResult(id,parent,text){
  const s=library(),k=s.families[id];
- expanded.add(k);query='';favOnly=false;
- if(s.order==='manual'&&Array.isArray(s.manualOrder)){const i=s.manualOrder.indexOf(parent);s.manualOrder.splice(i<0?s.manualOrder.length:i+1,0,id)}
+ if(k)expanded.add(k);query='';favOnly=false;
+ if(s.order==='manual'&&Array.isArray(s.manualOrder)){const i=s.manualOrder.indexOf(parent);s.manualOrder.splice(i+1,0,id)}
  if(folder&&(s.locations[id]||'none')!==folder)folder='';
  scrollTop=0;openList();flash(text);
 }
