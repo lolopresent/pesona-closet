@@ -2,7 +2,7 @@
 import * as P from '../../../personas.js';
 import {icon,css} from './ui.js';
 export {P,icon};
-export const VERSION='1.1.4';
+export const VERSION='1.1.5';
 
 export const context=()=>SillyTavern.getContext();
 export const power=()=>context().powerUserSettings;
@@ -121,8 +121,8 @@ function open(centered=false){matchTheme();S.panel.classList.toggle('centered',c
 // Destructive buttons ask once more in place instead of opening a browser dialog.
 export function armed(button,text){
  if(button.dataset.armed)return true;
- const html=button.innerHTML;button.dataset.armed='1';button.textContent=text;button.classList.add('bad');
- setTimeout(()=>{if(button.isConnected&&button.dataset.armed){delete button.dataset.armed;button.innerHTML=html}},4000);
+ const html=button.innerHTML,red=button.classList.contains('bad');button.dataset.armed='1';button.textContent=text;button.classList.add('bad');
+ setTimeout(()=>{if(button.isConnected&&button.dataset.armed){delete button.dataset.armed;button.innerHTML=html;button.classList.toggle('bad',red)}},4000);
  return false;
 }
 
@@ -306,8 +306,11 @@ function arrange(){
   const r=v.r,free=room-(v.size?54:0);
   const name=span(r.name,14.2,8.4)+8+(originals.has(r.id)&&!(v.size&&!v.open)?36:0)+(s.favorites[r.id]?18:0);
   let about=r.width??=span(intro(r),CJK,LATIN);v.text=r.line;
-  if(name+about>free&&about*1.08>free*2){v.text=brief(r.line,free*1.85);about=span(v.text,CJK,LATIN)}
-  v.lines=!about||name+about<=free?0:about*1.08>free?2:1;
+  // One line only: beside the name when a natural short form fits there, otherwise on its own line.
+  if(name+about>free){
+   const beside=brief(r.line,free-name),short=beside.length>3&&!beside.endsWith('…');
+   v.text=short?beside:brief(r.line,free*.96);v.lines=short?0:1;
+  }else v.lines=0;
   v.top=y;v.h=Math.max(ROW,38+v.lines*17+(r.bots.length||r.books.length?20:0));y+=v.h;
  }
  bottom=y;
@@ -518,14 +521,14 @@ export function details(id){
  const from=top!==id?nameOf(top):o?.rootName&&o.rootName!==nameOf(id)?o.rootName:'';
  const facts=[from&&'원본 · '+from,o?.partner&&'만들 때 봇 · '+o.partner,originBooks(o)&&'만들 때 로어북 · '+originBooks(o)].filter(Boolean);
  const tag=(list,cls)=>list.map(n=>`<span class="tag ${cls}">${esc(n)}</span>`).join('');
- setScreen('details',header(nameOf(id))+NOTICE+`<div class="hero"><img alt="" src="${esc(thumb(id))}"><div><small>${esc(r?intro(r):introduction(nameOf(id),d.title,text))}</small><div class="tags">${originals.has(id)?'<span class="orig">원본</span>':''}${tag(r?.bots||[],'bot')}<span id="bookTags" class="tags" style="margin:0">${tag(allBooks(id),'book')}</span></div></div></div>
+ const memo=s.notes[id]||'';
+ setScreen('details',header(nameOf(id))+NOTICE+`<div class="hero"><img alt="" src="${esc(thumb(id))}"><div><div class="top">${originals.has(id)?'<span class="orig">원본</span>':''}${btn('memo',icon('square-pen'),'memo'+(memo?' yes':''),memo?'메모 보기':'메모 쓰기')}</div><small>${esc(r?intro(r):introduction(nameOf(id),d.title,text))}</small><div class="tags">${tag(r?.bots||[],'bot')}<span id="bookTags" class="tags" style="margin:0">${tag(allBooks(id),'book')}</span></div></div></div>
+<div id="memoBox" hidden><textarea id="memo" rows="3" aria-label="메모" placeholder="나만 보는 메모예요. AI에게 보내지 않아요.">${esc(memo)}</textarea></div>
 <div class="quick">${btn('copy',icon('square-plus')+'<span>복제</span>')}${btn('photos',icon('camera')+'<span>사진</span>')}${btn('oneFolder',icon('folder')+`<span>${esc(where||'폴더')}</span>`)}${btn('fav',icon('star')+'<span>즐겨찾기</span>',s.favorites[id]?'yes':'')}</div>
-<label class="lab" for="memo">메모<small>나만 봐요. AI에게 보내지 않아요</small></label><textarea id="memo" rows="2" placeholder="예: 겨울 배경 채팅용">${esc(s.notes[id])}</textarea>
-<div class="lab">설명</div><pre tabindex="0">${esc(text||'설명이 없어요.')}</pre>${text.trim()?translationBox():''}
+<details class="box"><summary>설명<small>${esc(text.replace(/[#*_`>\s]+/g,' ').trim().slice(0,80)||'없음')}</small>${icon('chevron-down')}</summary><pre tabindex="0">${esc(text||'설명이 없어요.')}</pre>${text.trim()?translationBox():''}</details>
 <details class="box" id="bookMenu"><summary>로어북<small></small>${icon('chevron-down')}</summary><div></div></details>`+
- (facts.length?`<details class="box"><summary>만들 때 기록${icon('chevron-down')}</summary>${facts.map(f=>`<small>${esc(f)}</small>`).join('')}</details>`:'')+
- (active?btn('use','지금 쓰고 있어요','key'):btn('use','이 페르소나 쓰기','key'))+
- `<div class="pair">${mates>1?btn('leaveGroup','묶음에서 빼기','quiet'):''}${active?'<small style="flex:1;text-align:center;align-self:center">쓰는 중에는 지울 수 없어요</small>':btn('delete',icon('trash')+'지우기','quiet bad')}</div>`);
+ (facts.length||mates>1?`<details class="box"><summary>기록${mates>1?'<small>같은 사람 '+mates+'개</small>':''}${icon('chevron-down')}</summary>${facts.map(f=>`<small>${esc(f)}</small>`).join('')}${mates>1?btn('leaveGroup','이 묶음에서 빼기','line'):''}</details>`:'')+
+ `<div class="pair">${btn('delete','지우기','line'+(active?' dim':''))}${btn('use',active?'쓰는 중':'쓰기','key')}</div>`);
  find('[data-action=use]').disabled=active;
  const chosen=allBooks(id),menu=find('#bookMenu'),sum=()=>menu.querySelector('small').textContent=chosen.length?chosen.length+'권':'없음';
  sum();menu.ontoggle=()=>{if(menu.open&&!menu.ready){menu.ready=true;bookPicker(menu.lastElementChild,bookLabels(id),chosen,()=>{
@@ -638,6 +641,7 @@ async function act(button){
    case 'useLast':await switchTo(button.dataset.id);break;
    case 'expand':{const k=card.item.k;expanded.has(k)?expanded.delete(k):expanded.add(k);filter(false);break}
    case 'details':case 'back':details(id);break;
+   case 'memo':{const box=find('#memoBox');box.hidden=!box.hidden;button.setAttribute('aria-expanded',String(!box.hidden));if(!box.hidden)find('#memo').focus();break}
    case 'copy':{const page=S.epoch;studio=await loadEdit();if(page===S.epoch)studio.edit(id);break}
    case 'fav':if(s.favorites[id])delete s.favorites[id];else s.favorites[id]=true;save();button.classList.toggle('yes');break;
    case 'favOnly':message=null;favOnly=!favOnly;button.setAttribute('aria-pressed',String(favOnly));filter();break;
@@ -671,7 +675,9 @@ async function act(button){
    case 'leaveGroup':s.families[id]=token();delete s.parents[id];save();details(id);flash('묶음에서 뺐어요');break;
    case 'preferences':preferences();break;
    case 'seenTip':s.seenTip=true;save();button.closest('.tip').remove();break;
-   case 'delete':if(armed(button,'한 번 더 누르면 지워요'))await (await loadVault()).remove(id);break;
+   case 'delete':
+    if(P.user_avatar===id){flash('쓰는 중에는 지울 수 없어요. 먼저 다른 페르소나로 바꿔 주세요.');break}
+    if(armed(button,'한 번 더 누르기'))await (await loadVault()).remove(id);break;
    case 'tidy':await (await loadEdit()).tidy(button);break;
    case 'photos':await (await loadVault()).gallery(id);break;
    case 'bin':await (await loadVault()).bin();break;
@@ -756,6 +762,7 @@ function mount(){
   if(t.id==='search'){query=t.value;message=null;cancelAnimationFrame(root.typing);root.typing=requestAnimationFrame(()=>filter())}
   else if(t.id==='memo'&&!blocked.has(S.active)){
    const s=library(),id=S.active;if(t.value)s.notes[id]=t.value;else delete s.notes[id];save();
+   find('.memo')?.classList.toggle('yes',!!t.value);
   }
  });
  root.addEventListener('change',e=>{
