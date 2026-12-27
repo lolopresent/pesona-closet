@@ -2,7 +2,7 @@
 import * as P from '../../../personas.js';
 import {icon,css} from './ui.js';
 export {P,icon};
-export const VERSION='1.1.0';
+export const VERSION='1.1.1';
 
 export const context=()=>SillyTavern.getContext();
 export const power=()=>context().powerUserSettings;
@@ -228,6 +228,7 @@ export function filter(reset=true){
  if(!mode)box.classList.toggle('plain',flat);
  box.style.height=`min(${Math.max(3,Math.min(6,Math.max(S.rows.length,visible.length)))*HEIGHT+6}px,46dvh)`;
  space.style.height=visible.length*HEIGHT+'px';if(reset)box.scrollTop=0;
+ room=box.clientWidth-(flat?58:78)-(mode?34:76);
  space.dirty=true;status(list.length);paint();
 }
 // Collapse copies of the same person into one row. `units` keeps what a drag moves together.
@@ -254,10 +255,9 @@ function status(count=total){
  if(message&&!mode){notify(message.text);return}
  if(mode){
   const n=picked.size;
-  notify(n?n+'명 골랐어요':'옮기거나 묶을 사람을 누르세요');
+  notify(n?n+'명 골랐어요':'누르면 체크만 돼요. 쓰던 페르소나는 안 바뀌어요');
   if(mode==='add'){const b=find('[data-action=moveTo]');b.disabled=!n;b.textContent=n?n+'명 담기':'담을 사람을 고르세요'}
   else{find('[data-action=join]').disabled=n<2;find('[data-action=chooseFolder]').disabled=!n}
-  if(mode==='add'&&!n)notify('담을 사람을 누르세요');
   return;
  }
  notify(count?count+'명':query?'찾는 페르소나가 없어요':favOnly?'즐겨찾기한 페르소나가 없어요':folder&&s.folders[folder]?'빈 폴더예요. 담기를 누르세요':'페르소나가 없어요');
@@ -267,15 +267,29 @@ let template;
 function newCard(){
  if(!template){
   template=document.createElement('div');template.className='card';
-  template.innerHTML=btn('grip',icon('grip-vertical'),'grip','끌어서 순서 바꾸기')+`<div class="pic"><img alt="" decoding="async">${icon('check')}</div><div class="who"><div class="top"><span class="orig">원본</span>${btn('use','','use')}<span class="fav">${icon('star')}</span><small class="about"></small></div><div class="tags"><span class="tag bot"></span><span class="tag book"></span></div></div>`+
-  btn('expand','<span></span>'+icon('chevron-down'),'pill')+btn('copy',icon('square-plus'),'act','복제')+btn('details',icon('ellipsis'),'act','더 보기')+`<span class="tick">${icon('check')}</span>`;
+  template.innerHTML=btn('grip',icon('grip-vertical'),'grip','끌어서 순서 바꾸기')+`<div class="pic"><img alt="" decoding="async">${icon('check')}</div><div class="who"><div class="top"><span class="orig">원본</span>${btn('use','','use')}<span class="fav">${icon('star')}</span><small class="about"></small>${btn('expand','<span></span>'+icon('chevron-down'),'pill')}</div><div class="tags"></div></div>`+
+  btn('copy',icon('square-plus'),'act','복제')+btn('details',icon('ellipsis'),'act','더 보기')+`<span class="tick">${icon('check')}</span>`;
  }
  const el=template.cloneNode(true),q=s=>el.querySelector(s);
- el.p={img:q('img'),orig:q('.orig'),use:q('.use'),fav:q('.fav'),about:q('.about'),bot:q('.bot'),book:q('.book'),pill:q('.pill')};
+ el.p={img:q('img'),orig:q('.orig'),use:q('.use'),fav:q('.fav'),about:q('.about'),tags:q('.tags'),pill:q('.pill')};
  return el;
 }
 const put=(node,text)=>{if(node.textContent!==text)node.textContent=text};
 const more=list=>list.length?list[0]+(list.length>1?' +'+(list.length-1):''):'';
+// Show as many names as fit. Widths are estimated from the text so scrolling never forces a layout.
+let room=200;
+const wide=t=>{let w=17;for(const c of t)w+=c.charCodeAt(0)>0x2e7f?10.8:6.6;return w};
+function tagLine(r,space){
+ const bots=r.bots.length?[more(r.bots)]:[],out=bots.map(n=>`<span class="tag bot">${esc(n)}</span>`);
+ let left=space-bots.reduce((n,t)=>n+wide(t),0),i=0;
+ for(;i<r.books.length;i++){
+  const rest=r.books.length-i-1,need=wide(r.books[i]);
+  if(i&&need>left-(rest?30:0))break;
+  left-=need;out.push(`<span class="tag book">${esc(r.books[i])}</span>`);
+ }
+ if(i<r.books.length)out.push(`<span class="tag book count">+${r.books.length-i}</span>`);
+ return out.join('');
+}
 function fill(el,i){
  const {r,child,size,open:isOpen}=visible[i],p=el.p,s=settings(),on=mode?picked.has(r.id):r.id===P.user_avatar;
  el.i=i;el.item=visible[i];el.dataset.id=r.id;el.style.top=i*HEIGHT+'px';
@@ -284,7 +298,7 @@ function fill(el,i){
  put(p.use,r.name);p.use.setAttribute('aria-label',r.name+(mode?' 고르기':'(으)로 바꾸기'));p.use.setAttribute('aria-pressed',String(on));
  p.orig.hidden=!originals.has(r.id);p.fav.hidden=!s.favorites[r.id];
  put(p.about,r.line??=introduction(r.name,r.title,r.text));
- put(p.bot,more(r.bots));p.bot.title=r.bots.join(', ');put(p.book,more(r.books));p.book.title=r.books.join(', ');
+ const tags=tagLine(r,room);if(p.tags.html!==tags){p.tags.innerHTML=p.tags.html=tags;p.tags.title=[...r.bots,...r.books].join(', ')}
  p.pill.hidden=!size;
  if(size){put(p.pill.firstChild,isOpen?'접기':'버전 '+size);p.pill.setAttribute('aria-expanded',String(!!isOpen));p.pill.title='같은 사람의 버전 '+size+'개'}
 }
@@ -475,7 +489,7 @@ export function details(id){
  (active?btn('use','지금 쓰고 있어요','key'):btn('use','이 페르소나 쓰기','key'))+
  `<div class="pair">${mates>1?btn('leaveGroup','묶음에서 빼기','quiet'):''}${active?'<small style="flex:1;text-align:center;align-self:center">쓰는 중에는 지울 수 없어요</small>':btn('delete',icon('trash')+'지우기','quiet bad')}</div>`);
  find('[data-action=use]').disabled=active;
- const chosen=allBooks(id),menu=find('#bookMenu'),sum=()=>menu.querySelector('small').textContent=more(chosen)||'없음';
+ const chosen=allBooks(id),menu=find('#bookMenu'),sum=()=>menu.querySelector('small').textContent=chosen.length?chosen.length+'권':'없음';
  sum();menu.ontoggle=()=>{if(menu.open&&!menu.ready){menu.ready=true;bookPicker(menu.lastElementChild,bookLabels(id),chosen,()=>{
   if(blocked.has(id)||S.active!==id)return;
   setBooks(id,chosen);sum();find('#bookTags').innerHTML=tag(chosen,'book');
@@ -487,6 +501,14 @@ async function confirmUse(id){
  if(P.user_avatar===id)track(id);
 }
 export const select=confirmUse;
+// Close and show the new face first; SillyTavern's own switching work follows after that frame is painted.
+async function switchTo(id){
+ close();
+ if(!safe(id)||blocked.has(id)||P.user_avatar===id)return;
+ face.state='';face.innerHTML=`<img alt="" src="${esc(thumb(id))}">`;
+ await new Promise(done=>{const t=setTimeout(done,120);requestAnimationFrame(()=>setTimeout(()=>{clearTimeout(t);done()},0))});
+ try{await select(id)}finally{updateFace()}
+}
 function track(id){
  const s=library(),k=key();s.recent[id]=Date.now();
  if(k){const old=s.last[k];if(old&&old!==id&&!s.used[old]?.includes(k))s.used[old]=[...(s.used[old]||[]),k].slice(0,5);s.last[k]=id;s.used[id]=[k,...(s.used[id]||[]).filter(x=>x!==k)].slice(0,5)}
@@ -574,8 +596,8 @@ async function act(button){
    case 'list':openList();break;
    case 'use':
     if(mode){picked.has(id)?picked.delete(id):picked.add(id);find('#space').dirty=true;paint();status();break}
-    await select(id);close();break;
-   case 'useLast':await select(button.dataset.id);close();break;
+    await switchTo(id);break;
+   case 'useLast':await switchTo(button.dataset.id);break;
    case 'expand':{const k=card.item.k;expanded.has(k)?expanded.delete(k):expanded.add(k);filter(false);break}
    case 'details':case 'back':details(id);break;
    case 'copy':{const page=S.epoch;studio=await loadEdit();if(page===S.epoch)studio.edit(id);break}
@@ -648,6 +670,11 @@ function updateFace(){
  face.title=ok?nameOf(id)+' · 페르소나 클로젯':'페르소나 클로젯';
 }
 export function reloadFace(){face.state='';updateFace()}
+// Fetch the first pictures and build the row template ahead of the first tap.
+function warm(){
+ if(S.screen)return;
+ newCard();for(const r of sorted(S.rows).slice(0,8)){new Image().src=thumb(r.id);r.line??=introduction(r.name,r.title,r.text)}
+}
 function installMenu(){
  const show=()=>{if(S.screen)close();open(true)};
  const wire=el=>{el.onclick=e=>{e.stopPropagation();show()};el.onkeydown=e=>{if((e.key==='Enter'||e.key===' ')&&!e.repeat){e.preventDefault();show()}}};
@@ -704,7 +731,7 @@ function mount(){
   if(e.key==='Escape'&&!find('dialog[open]')){close();face.focus()}
  });
  document.addEventListener('pointerdown',e=>{if(S.screen&&!find('dialog[open]')){const path=e.composedPath();if(!path.includes(host)&&!path.includes(bodyHost))close()}},true);
- const again=()=>{if(S.screen){position();schedule()}};
+ const again=()=>{if(S.screen){position();S.screen==='list'?filter(false):0}};
  window.addEventListener('resize',again);window.visualViewport?.addEventListener('resize',again);
  const listen=(name,fn)=>{if(events[name])ctx.eventSource.on(events[name],fn)};
  let waiting=0;
@@ -720,7 +747,7 @@ function mount(){
  for(const n of ['PERSONA_UPDATED','PERSONA_RENAMED','PERSONA_LOCK_CHANGED'])listen(n,reload);
  listen('CHAT_CHANGED',()=>{loreEpoch++;close();updateFace()});
  // Fill the list while the browser is idle so the first tap opens instantly.
- (window.requestIdleCallback||(f=>setTimeout(f,1500)))(()=>refresh(true).catch(()=>{}),{timeout:6000});
+ (window.requestIdleCallback||(f=>setTimeout(f,1500)))(()=>refresh(true).then(warm).catch(()=>{}),{timeout:3000});
 }
 /** Called by edit.js after a copy was stored. */
 export function showResult(id,parent,text){

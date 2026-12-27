@@ -88,10 +88,10 @@ input[type=color]::-webkit-color-swatch-wrapper{padding:0}input[type=color]::-we
 .about{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:22px}
 .orig{flex:none;font-size:11px;line-height:17px;font-weight:600;background:var(--key);color:var(--keyink);padding:0 5px;border-radius:5px}
 .fav{flex:none;color:#c98508;display:flex}.fav svg{width:13px;height:13px;fill:#ffc94d}
-.tag{font:600 11px/18px system-ui,sans-serif;padding:0 6px;border-radius:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:0 1 auto}.tag:empty{display:none}
-.bot{background:#dbebff;color:#235b97}.book{background:#ece3ff;color:#6a4094}
+.tag{font:600 11px/18px system-ui,sans-serif;padding:0 6px;border-radius:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:0 1 auto}.tag.count{flex:none}.hero .tag{white-space:normal;overflow-wrap:anywhere}
+.bot{background:#dbebff;color:#235b97;flex-shrink:0;max-width:50%}.hero .bot{max-width:100%}.book{background:#ece3ff;color:#6a4094}
 :host([data-dark]) .bot{background:#27405f;color:#b9d8ff}:host([data-dark]) .book{background:#43345e;color:#dcc8ff}
-.pill{flex:none;font-size:12px;min-height:30px;padding:0 4px 0 8px;gap:1px;border-radius:15px;background:var(--card);color:var(--sub);white-space:nowrap}.pill svg{width:14px;height:14px}.pill[aria-expanded=true] svg{transform:rotate(180deg)}
+.pill{position:relative;flex:none;font-size:12px;min-height:22px;line-height:22px;padding:0 4px 0 8px;gap:1px;border-radius:15px;background:var(--card);color:var(--sub);white-space:nowrap}.pill:after{content:'';position:absolute;inset:-9px -6px}.pill svg{width:14px;height:14px}.pill[aria-expanded=true] svg{transform:rotate(180deg)}
 .card>.act{width:32px;height:44px;flex:none;color:var(--sub);margin-left:-3px}
 .tick{width:22px;height:22px;flex:none;border-radius:50%;border:2px solid var(--sub);margin-right:8px;display:none;color:transparent;align-items:center;justify-content:center}.tick svg{width:13px;height:13px;stroke-width:3.5}
 .plain.pickMode .tick{display:flex}.pickMode .on .tick{background:var(--key);border-color:var(--key);color:var(--keyink)}.pickMode :is(.act,.pill,.pic svg){display:none}
