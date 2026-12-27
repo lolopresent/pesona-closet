@@ -1561,9 +1561,24 @@ function installMenu(){
  if(box){
  const section=document.createElement('div');
  section.id='persona-closet-settings';section.className='extension_container';
- section.innerHTML='<button type="button" aria-haspopup="dialog" style="display:flex;align-items:center;justify-content:space-between;width:100%;font:inherit;font-weight:600;color:inherit;text-align:left;background:transparent;border:none;cursor:pointer;padding:10px 0">페르소나 클로젯'+icon('chevron-right')+'</button>';
- section.querySelector('svg').style.cssText='height:16px;width:16px;opacity:.7';
- section.querySelector('button').onclick=show;box.append(section);
+ section.innerHTML='<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header" role="button" tabindex="0" aria-haspopup="dialog"><span style="display:inline-flex;align-items:center;gap:.4em"><span aria-hidden="true" style="display:inline-flex">'+shirt+'</span><b>페르소나 클로젯</b> <small style="font-size:.78em;opacity:.65">v1.0.15</small></span><span class="inline-drawer-icon" aria-hidden="true">'+icon('chevron-right')+'</span></div></div>';
+ const trigger=section.querySelector('.inline-drawer-header');
+ trigger.querySelector('span[aria-hidden] svg').style.cssText='width:1.15em;height:1.15em;flex:none';
+ const arrow=trigger.querySelector('.inline-drawer-icon svg');
+ arrow.style.cssText='display:block;width:.9em;height:.9em;border-radius:50%;background:var(--SmartThemeQuoteColor, #8992a3);color:var(--SmartThemeBlurTintColor, #fff);stroke-width:3;padding:1px;box-sizing:border-box';
+ trigger.style.cssText='display:flex;align-items:center;justify-content:space-between;cursor:pointer';
+ trigger.addEventListener('click',event=>{event.stopPropagation();show()});
+ trigger.addEventListener('keydown',event=>{
+ if(event.key!=='Enter'&&event.key!==' ')return;
+ event.preventDefault();event.stopPropagation();if(!event.repeat)show();
+ });
+ box.append(section);
+ const style=getComputedStyle(trigger),frame=getComputedStyle(trigger.parentElement);
+ if(parseFloat(style.borderTopWidth)===0&&parseFloat(frame.borderTopWidth)===0){
+ trigger.style.border='1px solid color-mix(in srgb,currentColor 12%,transparent)';
+ trigger.style.borderRadius='10px';
+ }
+ if(parseFloat(style.paddingLeft)<3)trigger.style.padding='7px 9px';
  }
  if(menu){
  const item=document.createElement('div');item.className='list-group-item flex-container flexGap5 interactable';item.tabIndex=0;item.role='button';
