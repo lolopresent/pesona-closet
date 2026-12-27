@@ -323,10 +323,10 @@ let addTarget='';
 let grouping=false,actionResult=null;
 function folderTools(){
  if(addTarget)return '<div class="folders">'+btn('cancelAdd','취소','sub')+btn('confirmAdd','이 폴더로 이동','accent folderName')+'</div>';
- if(bulk)return '<div class="batch">'+btn('bulk','취소','sub')+(grouping?btn('split','묶음에서 분리','sub')+btn('join','묶기','accent'):btn('move','이동할 폴더 선택'+icon('chevron-right'),'accent'))+'</div>';
+ if(bulk)return '<div class="batch">'+btn('bulk','취소','sub')+(grouping?btn('join','묶기','accent'):btn('move','이동할 폴더 선택'+icon('chevron-right'),'accent'))+'</div>';
  const label=folder==='none'?'미분류':library().folders[folder]||'모든 폴더';
  return '<div class="folders">'+btn('folders',folderIcon(folder)+'<span>'+esc(label)+'</span>'+icon('chevron-down'),'folderName','폴더 열기 및 관리')+
- btn('bulk','폴더 이동','moveStart')+btn('groupStart','묶기','groupStart','묶기 또는 분리')+'</div>'+
+ btn('bulk','폴더 이동','moveStart')+btn('groupStart','선택','groupStart','선택 후 묶기')+'</div>'+
  (folder&&folder!=='none'?btn('addHere',icon('plus')+'이 폴더로 가져오기','bringHere'):'');
 }
 
@@ -341,7 +341,7 @@ function folderManager(moving=false){
  const group=roots.get(k),rootId=group?.size===1?[...group][0]:null;
  const o=rootId?s.origins[rootId]:null;
  const summary=custom&&group?.size===1?[o?.partner,originBooks(o)].filter(Boolean).join('/'):'';
- const note=summary?'<small class="originLine" title="원본 · '+esc(summary)+'" aria-label="원본 · '+esc(summary)+'">'+esc(summary)+'</small>':'';
+ const note=summary?'<small class="originLine" title="원본 · '+esc(summary)+'" aria-label="원본 · '+esc(summary)+'">원본 · '+esc(summary)+'</small>':'';
  return '<div class="folderRow" data-folder="'+esc(k)+'">'+btn(moving?'destination':'browse',folderIcon(k)+'<span class="folderLabel">'+esc(label)+note+'</span><small>'+count+'명</small>'+(moving?'<em class="targetHint">여기로 이동</em>':'')+(!moving&&folder===k?icon('check'):''),'folderName')+
  (custom&&!moving?btn('renameFolder',icon('pencil'),'icon','이름과 색상 변경')+btn('dropFolder',icon('trash'),'icon','폴더 삭제'):'')+'</div>';
  }
@@ -381,13 +381,13 @@ function classify(a,target){
  const moved=ids.filter(id=>(s.locations[id]||'none')!==target).length;
  for(const id of ids){
  if(a==='move'){if(target==='none')delete s.locations[id];else s.locations[id]=target}
- else s.families[id]=a==='join'?k:token();
+ else s.families[id]=k;
  }
  if(a==='move'){folder=target;if(sort==='fav')sort='recent'}
  if(a==='join'&&(sort==='fav'||sort==='manual'))sort='recent';
  picked.clear();bulk=false;grouping=false;query='';save();openList();
  const destination=target==='none'?'미분류':s.folders[target];
- const message=a==='move'?(moved?moved+'명을 「'+destination+'」로 옮겼어요.':'이미 모두 이 폴더에 있어요.'):a==='join'?ids.length+'명을 묶었어요. 인원수를 누르면 펼쳐져요.':'선택한 페르소나를 묶음에서 분리했어요.';
+ const message=a==='move'?(moved?moved+'명을 「'+destination+'」로 옮겼어요.':'이미 모두 이 폴더에 있어요.'):ids.length+'명을 묶었어요. 인원수를 누르면 펼쳐져요.';
  const result=actionResult={page:epoch,message};
  notify(message);
  setTimeout(()=>{if(actionResult!==result)return;actionResult=null;if(screen==='list'&&epoch===result.page&&find('#notice')?.textContent===message)filter(false)},3000);
@@ -552,11 +552,21 @@ function onSearch(){
  chunk();
 }
 
-let lastQuery="";
+let lastQuery="",sourceRows=null;
+const originals=new Set();
+function indexOriginals(list,parents){
+ originals.clear();
+ for(const {id} of list){
+ const parent=parents[id];
+ if(parent&&!parents[parent])originals.add(parent);
+ }
+ sourceRows=list;
+}
 function filter(reset=true,typing=false,prime=false,results=null){
  if(!prime&&screen!=='list')return;
  searchTicket++;
  const s=library(),q=query.trim().toLowerCase(),exact=q===q.toUpperCase();
+ if(sourceRows!==rows)indexOriginals(rows,s.parents);
  const narrower=typing&&lastQuery&&q.startsWith(lastQuery);
  lastQuery=q;
  visible=results?results:narrower?visible.filter(r=>matchesRow(r,q,exact)):rows.filter(r=>(!addTarget||s.locations[r.id]!==addTarget)&&(!folder||(folder==='none'?!s.locations[r.id]:s.locations[r.id]===folder))&&(sort!=='fav'||s.favorites[r.id])&&(!q||matchesRow(r,q,exact)));
@@ -573,7 +583,7 @@ function filter(reset=true,typing=false,prime=false,results=null){
  const space=find('#space');
  for(const el of [...space.children]){
  const r=visible[Number(el.dataset.i)];
- if((sort==='manual'&&!bulk)||!r||el.rowData!==r||el.marked!==(bulk?picked.has(r.id):r.id===P.user_avatar)||
+ if((sort==='manual'&&!bulk)||!r||el.rowData!==r||el.original!==originals.has(r.id)||el.marked!==(bulk?picked.has(r.id):r.id===P.user_avatar)||
  el.favorite!==!!s.favorites[r.id]||el.groupSize!==sizes.get(r.id)||el.unfolded!==expanded.has(s.families[r.id]||r.id))el.remove();
  }
  updateSelection(count);
@@ -588,9 +598,8 @@ function updateSelection(count){
  }
  if(bulk){
  if(grouping){
- find('[data-action=split]').disabled=!picked.size;
  find('[data-action=join]').disabled=picked.size<2;
- notify(picked.size+'명 선택 · 묶기는 폴더를 바꾸지 않고 목록에서 함께 접어요.');
+ notify(picked.size+'명 선택 · 다시 누르면 선택이 풀려요.');
  }else{
  const b=find('[data-action=move]');b.disabled=!picked.size;
  b.firstChild.textContent=picked.size?picked.size+'명 · 이동할 폴더 선택':'이동할 폴더 선택';
@@ -708,7 +717,9 @@ function paint(){
  p.star.title=el.favorite?'즐겨찾기 해제':'즐겨찾기';
  p.star.setAttribute('aria-label',r.name+' '+p.star.title);
  }
- p.name.parentElement.setAttribute('aria-label',r.name+(bulk?' 선택':' 전환'));
+ el.original=originals.has(r.id);
+ p.name.parentElement.classList.toggle('original',el.original);
+ p.name.parentElement.setAttribute('aria-label',r.name+(el.original?' 원본':'')+(bulk?' 선택':' 전환'));
  p.name.textContent=r.name;p.line.textContent=p.line.title=r.line;
  setTag(p.char,r.chars);setTag(p.book,r.book);
  if(p.memo)p.memo.classList.toggle('written',!!s.notes[r.id]);
@@ -1490,7 +1501,7 @@ async function action(button){
  case 'up':case 'down':{const from=+row.dataset.i,to=from+(a==='up'?-1:1);moveRow(from,to);find('[data-i="'+to+'"] [data-action="'+a+'"]')?.focus({preventScroll:true});break}
  case 'groupStart':case 'bulk':grouping=a==='groupStart';bulk=!bulk;picked.clear();openList();break;
  case 'pick':if(picked.has(id))picked.delete(id);else picked.add(id);row.remove();updateSelection();paint();break;
- case 'move':case 'join':case 'split':classify(a);break;
+ case 'move':case 'join':classify(a);break;
  case 'use':await select(id);close();break;
  case 'quickMemo':quickMemo(id);break;
  case 'finishMemo':find('#quickMemo').close();break;
