@@ -1,4 +1,5 @@
 const paths={
+'notebook-pen':"<path d='M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4'/><path d='M2 6h4'/><path d='M2 10h4'/><path d='M2 14h4'/><path d='M2 18h4'/><path d='M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z'/>",
 'lock':"<rect width='18' height='11' x='3' y='11' rx='2' ry='2'/><path d='M7 11V7a5 5 0 0 1 10 0v4'/>",
 'lock-open':"<rect width='18' height='11' x='3' y='11' rx='2' ry='2'/><path d='M7 11V7a5 5 0 0 1 9.9-1'/>",
 'settings':"<path d='M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915'/><circle cx='12' cy='12' r='3'/>",
@@ -16,6 +17,8 @@ const paths={
 'search':"<path d='m21 21-4.34-4.34'/><circle cx='11' cy='11' r='8'/>",
 'arrow-left':"<path d='m12 19-7-7 7-7'/><path d='M19 12H5'/>",
 'image-plus':"<path d='M16 5h6'/><path d='M19 2v6'/><path d='M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5'/><path d='m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21'/><circle cx='9' cy='9' r='2'/>",
+'bot':"<path d='M12 8V4H8'/><rect width='16' height='12' x='4' y='8' rx='2'/><path d='M2 14h2'/><path d='M20 14h2'/><path d='M15 13v2'/><path d='M9 13v2'/>",
+'book':"<path d='M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20'/>",
 'trash':"<path d='M10 11v6'/><path d='M14 11v6'/><path d='M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6'/><path d='M3 6h18'/><path d='M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'/>",
 'users':"<path d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/><path d='M16 3.128a4 4 0 0 1 0 7.744'/><path d='M22 21v-2a4 4 0 0 0-3-3.87'/><circle cx='9' cy='7' r='4'/>",
 'rotate-ccw':"<path d='M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8'/><path d='M3 3v5h5'/>",
@@ -133,4 +136,91 @@ details.box{border-bottom:1px solid var(--line)}.quick+details.box{margin-top:8p
 .lineEdit .pair{justify-content:flex-end}.lineEdit textarea{background:var(--bg);margin-top:5px}.lineEdit .pair button{flex:none;padding:0 10px;font-size:13px}
 .foot{position:sticky;bottom:-14px;background:var(--bg);padding:2px 0 14px;margin-bottom:-14px}
 @media(prefers-reduced-motion:no-preference){summary svg{transition:transform .15s}}
+.who>.pnote{display:flex;align-items:center;gap:3px;font-size:11.5px;line-height:17px;color:var(--sub);margin-top:1px;min-width:0}.who>.pnote[hidden]{display:none}.pnote span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.pnote svg{width:11px;height:11px;flex:none;stroke-width:2.4}
+
+.fields{display:flex;flex-direction:column;gap:6px;margin-top:14px}
+.field{display:grid;grid-template-columns:40px minmax(0,1fr);column-gap:10px;align-items:start;margin:0;border:0;padding:0}
+.field>b{font-weight:600;font-size:12.5px;color:var(--sub);line-height:20px;padding:10px 0 8px;text-align:center;white-space:nowrap}
+#panel details.field{display:block}
+#panel details.field>summary{display:grid;grid-template-columns:40px minmax(0,1fr);column-gap:10px;align-items:center;min-height:38px;font-weight:400;color:inherit;font-size:13px;padding:0}
+#panel details.field>summary>b{font-weight:600;font-size:12.5px;color:var(--sub);line-height:20px;padding:10px 0 8px;text-align:center;white-space:nowrap}
+.fbox{position:relative;min-width:0}
+#panel .fbox textarea{margin:0;height:38px;min-height:38px;padding:9px 12px;font-size:13px;line-height:20px;resize:none;overflow:hidden;background:var(--soft);border-radius:10px;transition:background .15s,box-shadow .15s}
+#panel .fbox textarea:focus,#panel .fbox textarea.open{background:var(--card);outline:none;box-shadow:inset 0 0 0 1.5px var(--accent),0 2px 10px #1a20301f}
+#panel .fbox textarea:hover:not(:focus):not(.open){background:color-mix(in srgb,var(--soft) 80%,var(--sub) 12%)}
+#panel .fbox textarea::placeholder{color:var(--sub)}
+#panel .desc textarea{padding-right:40px}
+#panel .fbox.val{display:flex;align-items:center;gap:6px;height:38px;padding:0 10px 0 12px;background:var(--soft);border-radius:10px;color:var(--sub)}
+#panel .fbox.val small{padding-top:2px;line-height:20px;flex:1;min-width:0;margin:0;max-width:none;text-align:left;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#panel .fbox.val svg{width:16px;height:16px;margin:0;flex:none}
+#panel details.field[open]>summary .val svg{transform:rotate(180deg)}
+#panel details.field>.fmore{margin:8px 0 0 50px}
+#panel .fmore>small{display:block;font-size:13px;color:var(--sub);line-height:1.6}
+.desc .peek{position:absolute;inset:0 40px 0 0;padding:1px 12px 0;font-size:13px;line-height:38px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+#panel .desc textarea:not(.open){color:transparent;caret-color:transparent}
+.desc:has(textarea.open) .peek{display:none}
+.fields>#textSave{margin:0 0 0 50px}
+.fieldIcon{position:absolute;top:5px;right:6px;width:28px;height:28px;border-radius:8px;color:var(--sub);display:flex;align-items:center;justify-content:center;background:none}
+.fieldIcon svg{width:16px;height:16px}
+.desc .fbox:has(textarea:placeholder-shown) .fieldIcon{display:none}
+#translation.compact small{display:block;font-size:12px;color:var(--sub);margin-top:4px}
+#translation.compact small:empty{display:none}
+header .nameEdit{display:flex;align-items:center;gap:2px;min-width:0;cursor:text}
+#panel header .nameEdit input{height:30px;min-height:0;border:0;outline:none;box-shadow:none;flex:none;display:inline-block;width:auto;max-width:100%;background:none;padding:2px 6px;margin:0;border-radius:8px;font-size:17px;font-weight:700;min-width:2em}
+#panel header .nameEdit input:focus{background:var(--card);outline:none;box-shadow:inset 0 0 0 1.5px var(--accent),0 2px 10px #1a20301f}
+header .nameEdit svg{width:14px;height:14px;color:var(--sub);flex:none}
+#panel details.field>summary .val{transition:background .15s,box-shadow .15s}
+#panel details.field[open]>summary .val{background:var(--card);color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--accent),0 2px 10px #1a20301f}
+#panel details.field[open]:has(.fmore :focus)>summary .val{box-shadow:0 0 0 1px var(--line)}
+#panel .fmore .bookFind{height:38px;margin:0 0 8px!important;padding:0 12px;font-size:13px;background:var(--soft);border-radius:10px}
+#panel .fmore .bookFind:focus{background:var(--card);outline:none;box-shadow:inset 0 0 0 1.5px var(--accent),0 2px 10px #1a20301f}
+#panel .fmore .books{background:var(--card);border-radius:10px;padding:4px}
+#panel .fmore .books label{min-height:38px;font-size:13px}
+#panel .fmore .books+small{display:block;margin-top:6px;font-size:12px;color:var(--sub)}
+#panel .fmore>small+small{margin-top:2px}
+#panel .fmore>.line{background:var(--btn);color:var(--btnink);font-weight:600;min-height:38px;border-radius:10px;margin-top:10px}
+#panel .fbox textarea:focus,#panel .fbox textarea.open{color:var(--ink)}
+.fields>#textSave button{min-height:38px;font-size:13px}
+#panel .fmore>.flink{width:auto;min-height:32px;padding:0 2px;margin:2px 0 0;background:none;color:var(--accent);font-size:12.5px;font-weight:600}
+#panel .fmore>.flink:hover{background:none;text-decoration:underline}
+.hero{margin-top:4px}.hero img{width:52px;height:52px}
+.quick{display:flex;gap:0;margin-top:12px;background:var(--card);border-radius:12px;padding:3px}
+.quick button{flex:1;min-width:0;min-height:44px;background:none;flex-direction:row;gap:5px;font-size:12.5px;border-radius:9px;padding:0 4px;position:relative}
+.quick button svg{width:16px;height:16px;flex:none}
+.quick button+button::before{content:'';position:absolute;left:0;top:12px;bottom:12px;border-left:1px solid var(--line)}
+@media(hover:hover){.quick button:hover{background:var(--soft)}}
+.dActs{margin-top:16px!important}
+#panel .dActs .delBtn{flex:none;width:auto;padding:0 16px;background:color-mix(in srgb,var(--bad) 9%,var(--soft));color:var(--bad);font-weight:600;gap:6px;font-size:14px;border-radius:12px}
+#panel .dActs .delBtn svg{width:16px;height:16px}
+#panel .dActs .primary{flex:1;background:var(--key);color:var(--keyink);border-radius:12px;font-size:14px}
+@media(hover:hover){#panel .dActs .delBtn:hover{background:color-mix(in srgb,var(--bad) 16%,var(--soft))}#panel .dActs .primary:hover{filter:brightness(1.12)}}
+#panel .hero #bookTags{display:contents}
+#panel .hero .tag{display:inline-flex;align-items:center;gap:3px}
+#panel .hero .tag svg{width:11px;height:11px;flex:none;stroke-width:2.4}
+#panel .fmore>small:first-child{margin-bottom:6px;line-height:1.5}
+.mates{display:flex;flex-direction:column;background:var(--card);border-radius:10px;padding:3px;margin-bottom:6px}
+.mates button{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:4px 8px;border-radius:8px;text-align:left;justify-content:flex-start}
+.mates img{width:30px;height:30px;border-radius:50%;object-fit:cover;flex:none}
+.mates span{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
+.mates b{font-size:13px}.mates span small{font-size:12px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mates svg{width:16px;height:16px;color:var(--sub);flex:none}
+@media(hover:hover){.mates button:hover{background:var(--soft)}}
+/* versions: a quiet round chevron; opened versions sit together in one soft box */
+#panel .card>.fold{width:auto;min-width:32px;padding:0;margin-right:-6px}
+#panel .card>.fold .more{min-width:26px;height:26px;padding:0 4px 0 3px;gap:3px;justify-content:center;border-radius:13px;background:var(--soft);color:var(--sub)}
+#panel .card>.fold[aria-expanded=true] .more{padding:0;width:26px}
+#panel .fold .mini{display:flex;align-items:center}#panel .fold .mini:empty{display:none}
+#panel .fold .mini>*{width:20px;height:20px;border-radius:50%;box-shadow:0 0 0 2px var(--soft);flex:none}
+#panel .fold .mini img{object-fit:cover;display:block}
+#panel .fold .mini>*+*{margin-left:-6px}
+#panel .fold .mini i{display:flex;align-items:center;justify-content:center;font:700 9.5px/1 system-ui,sans-serif;font-style:normal;background:var(--key);color:var(--keyink);letter-spacing:-.2px}
+#panel .card>.fold .more b{display:none}
+#panel .card>.fold .more svg{width:16px;height:16px;stroke-width:2.4}
+#panel .card.grp{background:color-mix(in srgb,var(--soft) 70%,transparent);border-radius:0}
+#panel .card.grpTop{border-radius:12px 12px 0 0}#panel .card.grpEnd{border-radius:0 0 12px 12px}
+#panel .card.grp.on{background:var(--on)}
+#panel .card.child{padding-left:34px}
+#panel .card.child .pic,#panel .card.child .pic img{width:32px;height:32px;min-height:32px}
+@supports(-webkit-touch-callout:none){#panel .fbox textarea{font-size:16px}}
+@media(hover:hover){.fieldIcon:hover{background:var(--soft)}}
 `;
