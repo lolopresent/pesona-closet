@@ -1,5 +1,5 @@
 // Photo albums, backups, deletion and restoring. Loaded the first time one of them is used.
-import {P,S,settings,library,context,power,esc,token,pause,safe,desc,nameOf,thumb,icon,btn,find,fail,save,blocked,header,NOTICE,setScreen,notify,flash,report,openList,armed,invalidate,extraBooks,setExtras,reloadFace} from './index.js';
+import {P,S,settings,library,context,power,esc,token,pause,safe,desc,nameOf,thumb,icon,btn,find,fail,save,blocked,header,NOTICE,setScreen,notify,flash,report,openList,armed,invalidate,extraBooks,setExtras,reloadFace,personaFiles,syncPersonas,markDirty} from './index.js';
 
 const button=(action,html,cls='',extra='',label='')=>btn(action,html,cls,label).replace('<button ',`<button data-vault="1" ${extra} `);
 const photoURL=id=>P.getUserAvatar(encodeURIComponent(id));
@@ -19,11 +19,25 @@ function fileName(k){
  if(k==='index')return 'pc-v1-index.txt';
  if(/^info\/[0-9a-f]{32}$/.test(k))return 'pc-info-'+k.slice(5)+'.txt';
  if(k.startsWith('album/'))return 'pc-album-'+albumName(k.slice(6))+'.txt';
+ if(k.startsWith('image/')){if(!IMAGE.test(k.slice(6)))fail('보관함 키 오류');return 'pc-bimg-'+k.slice(6)}
  if(!/^(?:full\/|tiny\/)?[0-9a-f]{32}$/.test(k))fail('보관함 키 오류');
  if(k.startsWith('full/'))return 'pc-photo-'+k.slice(5)+'.png';
  if(k.startsWith('tiny/'))return 'pc-thumb-'+k.slice(5)+'.webp';
  return 'pc-backup-'+k+'.txt';
 }
+// Backup pictures are stored once per content (hash.ext) and shared by the backups that hold the same picture.
+const IMAGE=/^[0-9a-f]{32}\.(?:png|jpg|webp|gif|avif)$/;
+const EXT={'image/png':'png','image/jpeg':'jpg','image/webp':'webp','image/gif':'gif','image/avif':'avif'};
+const hex=bytes=>Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('');
+// SHA-256 where the page allows it (https or localhost); on a plain-http server, four 32-bit running sums instead.
+async function fingerprint(data){
+ const bytes=data instanceof Blob?new Uint8Array(await data.arrayBuffer()):data;
+ if(crypto.subtle)return hex(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).slice(0,32);
+ let a=0x811c9dc5,b=bytes.length|0,c=17,d=31;
+ for(let i=0;i<bytes.length;i++){const x=bytes[i];a=Math.imul(a^x,16777619);b=Math.imul(b^x,0x5bd1e995)^(b>>>13);c=Math.imul(c+x,65599);d=Math.imul(d^x,0x27d4eb2d)+i|0}
+ return [a,b,c,d].map(n=>(n>>>0).toString(16).padStart(8,'0')).join('');
+}
+const stored=async k=>(await fetch('/user/files/'+fileName(k),{method:'HEAD',cache:'no-store'}).catch(()=>null))?.ok===true;
 const dataURL=blob=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.readAsDataURL(blob)});
 async function io(k,v){
  const name=fileName(k),path='/user/files/'+name,optional=k==='index'||k.startsWith('info/')||k.startsWith('album/');
@@ -38,17 +52,22 @@ async function io(k,v){
    return data.keys;
   }
   if(optional)return data;
+  if(typeof data.image==='string'){
+   if(!IMAGE.test(data.image))fail('백업 형식 오류');
+   data.blob=await io('image/'+data.image);return data;
+  }
+  // Backups made before 1.2.1 keep the picture inside the record.
   if(!/^data:image\/(?:png|jpeg|webp|gif|avif);base64,/i.test(data.blob))fail('백업 형식 오류');
   data.blob=await (await fetch(data.blob)).blob();return data;
  }
  let payload={path};
  if(v!==null){
   if(k.startsWith('album/'))v={owner:k.slice(6),keys:v};
-  if(v.blob instanceof Blob)v={...v,blob:await dataURL(v.blob)};
   const blob=v instanceof Blob?v:new Blob([JSON.stringify(v)],{type:'text/plain'});
   payload={name,data:(await dataURL(blob)).split(',')[1]};
  }
  const r=await post('/api/files/'+(v===null?'delete':'upload'),payload);
+ if(v===null&&r.status===404)return; // already gone: nothing left to delete
  if(!r.ok)fail('실리태번 파일 저장 실패 ('+r.status+').');
  if(v!==null&&(await r.json()).path.replace(/^\/?/,'/')!==path)fail('실리태번 파일 경로가 달라요.');
 }
@@ -89,8 +108,8 @@ async function sendPhoto(blob,id){
  if(!r.ok||(await r.json()).path!==id)fail('사진 저장을 확인하지 못했어요.');
 }
 export async function live(id){
- const files=await P.getUserAvatars(false);
- if(!Array.isArray(files)||!files.includes(id)||blocked.has(id))fail('이 페르소나가 더 이상 없어요.');
+ const files=await personaFiles(true);
+ if(!files.includes(id)||blocked.has(id))fail('이 페르소나가 더 이상 없어요.');
 }
 export async function create(data,blob){
  const id='pc-'+token()+'.png';
@@ -98,17 +117,35 @@ export async function create(data,blob){
  await P.initPersona(id,data.name,data.text,data.title||'',{position:data.position,depth:data.depth,role:data.role,lorebook:typeof data.lorebook==='string'?data.lorebook:''});
  if(data.connections)desc(id).connections=structuredClone(data.connections);
  if(data.album?.length)try{await io('album/'+id,data.album)}catch{toastr.warning('페르소나는 만들었지만 사진 보관함은 복사하지 못했어요.')}
- save();return id;
+ save();await syncPersonas(id);return id;
+}
+// Read only the picture's size first, so a large photo is decoded straight to about the size we keep.
+const sizeOf=file=>new Promise(resolve=>{
+ const url=URL.createObjectURL(file),img=new Image();img.decoding='async';
+ img.onload=img.onerror=()=>{URL.revokeObjectURL(url);resolve(img.naturalWidth&&img.naturalHeight?[img.naturalWidth,img.naturalHeight]:null)};
+ img.src=url;
+});
+async function decode(file){
+ const size=await sizeOf(file);
+ if(size){
+  // Long side 1200 for the photo, short side at least 144 for the thumbnail. One side only, so the browser keeps the shape.
+  const [w,h]=size,scale=Math.min(1,Math.max(1200/Math.max(w,h),144/Math.min(w,h)));
+  if(scale<1)try{return await createImageBitmap(file,w>=h?{resizeWidth:Math.round(w*scale),resizeQuality:'high'}:{resizeHeight:Math.round(h*scale),resizeQuality:'high'})}catch{}
+ }
+ return createImageBitmap(file);
 }
 async function convert(file){
  if(file.size>32*1024*1024)fail('사진당 32MB까지 가능해요.');
- const bitmap=await createImageBitmap(file).catch(()=>fail('이 사진은 열 수 없어요. 다른 사진을 넣어 주세요.')),scale=Math.min(1,1200/Math.max(bitmap.width,bitmap.height));
- const draw=(w,h,type,q,crop)=>{const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');
-  crop?x.drawImage(bitmap,(bitmap.width-crop)/2,(bitmap.height-crop)/2,crop,crop,0,0,w,h):x.drawImage(bitmap,0,0,w,h);return new Promise(ok=>c.toBlob(ok,type,q))};
- const full=await draw(Math.max(1,Math.round(bitmap.width*scale)),Math.max(1,Math.round(bitmap.height*scale)),'image/png');
- const tiny=await draw(144,144,'image/webp',.87,Math.min(bitmap.width,bitmap.height));bitmap.close();
- if(!full||!tiny)fail('이미지 변환에 실패했어요.');
- return {full,tiny};
+ const bitmap=await decode(file).catch(()=>fail('이 사진은 열 수 없어요. 다른 사진을 넣어 주세요.'));
+ try{
+  const scale=Math.min(1,1200/Math.max(bitmap.width,bitmap.height));
+  const draw=(w,h,type,q,crop)=>{const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');
+   crop?x.drawImage(bitmap,(bitmap.width-crop)/2,(bitmap.height-crop)/2,crop,crop,0,0,w,h):x.drawImage(bitmap,0,0,w,h);return new Promise(ok=>c.toBlob(ok,type,q))};
+  const full=await draw(Math.max(1,Math.round(bitmap.width*scale)),Math.max(1,Math.round(bitmap.height*scale)),'image/png');
+  const tiny=await draw(144,144,'image/webp',.87,Math.min(bitmap.width,bitmap.height));
+  if(!full||!tiny)fail('이미지 변환에 실패했어요.');
+  return {full,tiny};
+ }finally{bitmap.close()}
 }
 export const portrait=async file=>(await convert(file)).full;
 async function keep(file){
@@ -140,8 +177,10 @@ async function addFiles(id,files){
 async function choose(id,k){
  if(!(await albumRead(id)).includes(k))return;
  if(find('.gallery').classList.contains('manage')){await linkPhoto(id,k,'drop');await gallery(id);flash('보관함에서 뺐어요. 지금 쓰는 사진은 그대로예요.');return}
- const file=await io('full/'+k);await backup(id,'사진');await live(id);await sendPhoto(file,id);
- await Promise.all([fetch(photoURL(id),{cache:'reload'}),fetch(thumb(id),{cache:'reload'})]);reloadFace();
+ const file=await io('full/'+k);if(await backup(id,'사진'))await live(id);await sendPhoto(file,id);
+ // Only the small picture is waited for; the full-size one and SillyTavern's own list catch up in the background.
+ await fetch(thumb(id),{cache:'reload'}).catch(()=>{});reloadFace();
+ fetch(photoURL(id),{cache:'reload'}).catch(()=>{});syncPersonas(id);
  if(S.screen==='gallery'&&S.active===id){await gallery(id);flash('사진을 바꿨어요')}
 }
 async function migrate(id){
@@ -161,12 +200,19 @@ async function allBackups(){
  for(let i=0;i<refs.length;i+=6)entries.push(...(await Promise.all(refs.slice(i,i+6).map(r=>io('info/'+r)))).filter(Boolean));
  return entries.sort((a,b)=>b.date-a.date);
 }
+// Returns false when nothing was stored because this persona already has a backup of the same picture.
 async function backup(id,kind){
  await live(id);
- const s=library(),blob=await original(id),ref=token();
- const record={id,name:nameOf(id),...structuredClone(desc(id)),closetExtraBooks:extraBooks(id),closetNote:s.notes[id],closetOrigin:s.origins[id],closetParent:s.parents[id],family:s.families[id]||id,folder:s.locations[id],text:desc(id).description||'',album:await albumRead(id),blob};
- await io(ref,record);await io('info/'+ref,{ref,name:record.name,kind,date:Date.now(),id});
+ const s=library(),blob=await original(id),hash=await fingerprint(blob),image=hash+'.'+(EXT[blob.type]||'png');
+ // A photo switch keeps one backup per persona and picture, so switching back and forth adds nothing new.
+ const photo=kind==='사진',ref=photo?await fingerprint(new TextEncoder().encode(id+'\n'+hash)):token();
+ const picture=stored('image/'+image);
+ if(photo&&(await Promise.all([stored(ref),stored('info/'+ref),picture])).every(Boolean))return false;
+ if(!(await picture))await io('image/'+image,blob);
+ const record={id,name:nameOf(id),...structuredClone(desc(id)),closetExtraBooks:extraBooks(id),closetNote:s.notes[id],closetOrigin:s.origins[id],closetParent:s.parents[id],family:s.families[id]||id,folder:s.locations[id],text:desc(id).description||'',album:await albumRead(id),image,hash};
+ await io(ref,record);await io('info/'+ref,{ref,name:record.name,kind,date:Date.now(),id,image});
  if(!(await io('info/'+ref))?.ref)fail('백업을 확인할 수 없어요.');
+ return true;
 }
 export async function remove(id){
  if(!id||blocked.has(id))return;
@@ -179,14 +225,15 @@ export async function remove(id){
  const r=await post('/api/avatars/delete',{avatar:id});if(!r.ok)fail('지우지 못했어요. 백업은 남아 있어요.');
  const p=power();delete p.personas[id];delete p.persona_descriptions[id];if(p.default_persona===id)p.default_persona=null;
  const locked=chat===context().chatMetadata&&chat.persona===id;if(locked)delete chat.persona;
- invalidate(id);save();
+ markDirty();invalidate(id);save();
  const event=ctx.eventTypes.PERSONA_DELETED;if(event)await ctx.eventSource.emit(event,{avatarId:id,name});
  if(locked)await ctx.saveMetadata();
+ await syncPersonas();
  if(S.screen==='list')flash('「'+name+'」 지웠어요. 설정에서 되살릴 수 있어요');
 }
-export async function bin(){
+export async function bin(known){
  setScreen('bin',header('되살리기','preferences')+NOTICE);notify('불러오는 중…');
- const page=S.epoch,list=await allBackups();if(page!==S.epoch)return;
+ const page=S.epoch,list=known||await allBackups();if(page!==S.epoch)return;
  S.panel.insertAdjacentHTML('beforeend',list.map(x=>`<div class="backup" data-ref="${esc(x.ref)}"><div>${esc(x.name)}<small>${x.kind==='사진'?'사진 바꾸기 전':'지움'} · ${new Date(x.date).toLocaleString('ko',{dateStyle:'medium',timeStyle:'short'})}</small></div>${button('restore','되살리기','line')}${button('purge',icon('trash'),'ic quiet','','백업 완전히 지우기')}</div>`).join(''));
  notify(list.length?'되살리면 새 페르소나로 돌아와요.':'지운 페르소나가 없어요.');
 }
@@ -200,10 +247,15 @@ async function restore(ref){
  if(entry.folder&&s.folders[entry.folder])s.locations[id]=entry.folder;
  s.recent[id]=Date.now();save();openList();flash('「'+entry.name+'」 되살렸어요');
 }
+// The record goes first and the list entry last, so a half-finished purge can simply be pressed again.
+// A picture file is deleted only when no other backup still uses it.
 async function purge(ref){
+ const list=await allBackups(),image=list.find(x=>x.ref===ref)?.image;
+ await io(ref,null);
+ if(typeof image==='string'&&IMAGE.test(image)&&!list.some(x=>x.ref!==ref&&x.image===image))await io('image/'+image,null);
  const index=await io('index')||[];
  if(index.some(x=>x.ref===ref))await io('index',index.filter(x=>x.ref!==ref));else await io('info/'+ref,null);
- await io(ref,null);await bin();
+ await bin(list.filter(x=>x.ref!==ref));
 }
 export async function act(a,b,id){
  const ref=b.closest('[data-ref]')?.dataset.ref;

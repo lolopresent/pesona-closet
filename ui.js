@@ -36,6 +36,7 @@ font:14px/1.45 Pretendard,-apple-system,BlinkMacSystemFont,"Noto Sans KR","Malgu
 button,input,select,textarea{font:inherit;color:inherit;letter-spacing:inherit;background:none;border:0;padding:0;margin:0}
 button,select,summary{cursor:pointer}button{display:flex;align-items:center;justify-content:center;gap:5px;border-radius:10px;min-height:36px}
 button:disabled{opacity:.4;cursor:default}
+#panel[aria-busy=true]{cursor:progress}#panel[aria-busy=true] :is(.card,[data-action]:not(.card [data-action],[data-action=close],[data-action=translate],:disabled)){opacity:.55;cursor:progress;transition:opacity .2s}
 :is(button,summary,input,textarea,select):focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 small{display:block;font-size:12px;color:var(--sub);overflow-wrap:anywhere}

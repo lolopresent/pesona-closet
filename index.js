@@ -2,7 +2,7 @@
 import * as P from '../../../personas.js';
 import {icon,css} from './ui.js';
 export {P,icon};
-export const VERSION='1.2.0';
+export const VERSION='1.2.1';
 
 export const context=()=>SillyTavern.getContext();
 export const power=()=>context().powerUserSettings;
@@ -24,7 +24,7 @@ export const blocked=new Set(),drafts=new Map(),cache=new Map();
 const loadEdit=()=>import('./edit.js'),loadVault=()=>import('./vault.js'),loadCreate=()=>import('./create.js');
 const collator=new Intl.Collator('ko',{numeric:true});
 const ROW=56; // smallest row; rows with a long introduction grow to fit it
-let root,host,bodyHost,face,studio=null,changing=false,frame=0,sequence=0,loreEpoch=0,message=null;
+let root,host,bodyHost,face,studio=null,changing=0,busyTimer=0,frame=0,sequence=0,loreEpoch=0,message=null;
 let visible=[],units=null,folder='',query='',favOnly=false,mode='',scrollTop=0,prepared='';
 const expanded=new Set(),picked=new Set();
 
@@ -143,7 +143,7 @@ export function openList(){
  const box=find('#scroll');box.onscroll=schedule;
  if(S.rows.length){filter(false);if(scrollTop&&!pick){box.scrollTop=scrollTop;paint()}}else notify('목록을 불러오는 중…');
  if(pick)return;
- // Show what we already have first, then compare with the server.
+ // Show what we already have first, then compare with the server (fetched again only when something may have changed).
  const page=S.epoch;
  requestAnimationFrame(()=>setTimeout(()=>{if(page===S.epoch)refresh().catch(report)},0));
 }
@@ -165,11 +165,29 @@ function drawChips(){
 const dot=k=>`<span class="dot" style="background:${folderColor(k)}"></span>`;
 function folderColor(k){const v=library().folderColors[k];return /^#[0-9a-f]{6}$/i.test(v)?v:'#7d8794'}
 
+/* ---------- persona files on the server ---------- */
+// The file list only changes when a persona is made or deleted, so opening the closet reuses the last list
+// until such an event (or a change in SillyTavern's persona settings, or five minutes) says it may be out of date.
+let listed=null,listedGen=-1,listedAt=0,listedShape='',gen=0;
+export const markDirty=()=>{gen++};
+const shape=()=>{const p=power();return Object.keys(p.personas||{}).length+'/'+Object.keys(p.persona_descriptions||{}).length};
+function remember(ids,g){if(Array.isArray(ids)){listed=ids;listedGen=g;listedAt=performance.now();listedShape=shape()}}
+export async function personaFiles(force=false){
+ if(!force&&listed&&listedGen===gen&&listedShape===shape()&&performance.now()-listedAt<300000)return listed;
+ const g=gen,ids=await P.getUserAvatars(false);
+ if(!Array.isArray(ids))fail('목록을 불러올 수 없어요.');
+ remember(ids,g);return ids;
+}
+// SillyTavern redraws its own Persona Management list only after its own changes; do what it does after ours.
+export async function syncPersonas(at=P.user_avatar){
+ const g=++gen;
+ try{remember(await P.getUserAvatars(true,at||''),g)}catch{console.warn('[Persona Closet] Could not redraw the Persona Management list.')}
+}
+
 export async function refresh(prime=false){
  const turn=++sequence,stale=()=>turn!==sequence||(prime&&!!S.screen);
- const ids=await P.getUserAvatars(false);
+ const ids=await personaFiles();
  if(stale())return;
- if(!Array.isArray(ids))fail('목록을 불러올 수 없어요.');
  const ctx=context(),s=library(),names=new Map(),linked=new Map();
  for(const c of ctx.characters)if(c)names.set('character:'+c.avatar,c.name);
  for(const g of ctx.groups||[])names.set('group:'+g.id,g.name);
@@ -441,7 +459,7 @@ function installHold(){
   const card=e.target.closest('.card');
   if(!card||mode||!e.isPrimary||e.button||e.target.closest('.grip,.act'))return;
   x=e.clientX;y=e.clientY;const id=card.dataset.id;
-  timer=setTimeout(()=>{timer=0;if(S.screen==='list'&&!changing){used=true;details(id)}},500);
+  timer=setTimeout(()=>{timer=0;if(S.screen==='list'&&!locked()){used=true;details(id)}},500);
  });
  window.addEventListener('pointermove',e=>{if(timer&&Math.hypot(e.clientX-x,e.clientY-y)>9)stop()},{passive:true,capture:true});
  for(const t of ['pointerup','pointercancel','blur'])window.addEventListener(t,stop,true);
@@ -565,6 +583,7 @@ async function saveText(id,button){
  const send=(event,data)=>event?ctx.eventSource.emit(event,data):null;
  if(name!==old)await send(ctx.eventTypes.PERSONA_RENAMED,{avatarId:id,oldName:old,newName:name});
  await send(ctx.eventTypes.PERSONA_UPDATED,id);
+ if(name!==old)await syncPersonas(id);
  updateFace();await refresh();
  if(S.screen==='details'&&S.active===id){details(id);flash('저장했어요')}
 }
@@ -658,12 +677,19 @@ ${btn('tidy','<span>소개를 짧은 한국어로 정리<small>목록에 보이�
 }
 
 /* ---------- actions ---------- */
+// One action at a time. The lock always opens again: when the action ends, or after LOCK_MS if it hangs (a slow upload).
+const LOCK_MS=60000;
+const locked=()=>!!changing&&performance.now()-changing<LOCK_MS;
+function setBusy(on){if(on)S.panel.setAttribute('aria-busy','true');else S.panel.removeAttribute('aria-busy')}
 async function act(button){
  const a=button.dataset.action,card=button.closest('.card'),id=card?card.dataset.id:S.active,s=library();
  if(a==='close')return close();
  if(a==='translate')return translate();
- if(changing)return;
- changing=true;message=null;
+ if(locked()){setBusy(true);flash('앞의 작업을 마치는 중이에요. 잠시 뒤에 다시 눌러 주세요.');return}
+ const run=changing=performance.now()||1;message=null;
+ // Quick actions finish before this fires, so the panel only dims for slow ones.
+ clearTimeout(busyTimer);busyTimer=setTimeout(()=>{if(changing===run)setBusy(true)},300);
+ const expire=setTimeout(()=>{if(changing===run){changing=0;setBusy(false)}},LOCK_MS);
  try{
   switch(a){
    case 'list':openList();break;
@@ -719,7 +745,7 @@ async function act(button){
    default:if(button.dataset.vault)await (await loadVault()).act(a,button,id);else await studio?.act(a,button);
   }
  }catch(e){if(!studio?.caught(e))report(e)}
- finally{changing=false}
+ finally{clearTimeout(expire);if(changing===run){changing=0;clearTimeout(busyTimer);setBusy(false)}}
 }
 
 /* ---------- extra lorebooks at generation time ---------- */
@@ -819,8 +845,9 @@ function mount(){
  const reload=()=>{updateFace();clearTimeout(waiting);waiting=setTimeout(()=>{if(S.screen==='list')refresh().catch(report)},60)};
  listen('WORLDINFO_ENTRIES_LOADED',appendPersonaLore);
  listen('PERSONA_CHANGED',()=>{loreEpoch++;reload()});
- listen('PERSONA_DELETED',d=>invalidate(d.avatarId));
+ listen('PERSONA_DELETED',d=>{markDirty();invalidate(d.avatarId)});
  listen('PERSONA_CREATED',d=>{
+  markDirty();
   const id=d.avatarId,s=library();if(!safe(id))return;
   blocked.delete(id);if(!s.origins[id]){s.origins[id]=captureOrigin(desc(id).lorebook);save()}
   reload();
