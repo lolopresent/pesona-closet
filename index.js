@@ -2,7 +2,7 @@
 import * as P from '../../../personas.js';
 import {icon,css} from './ui.js';
 export {P,icon};
-export const VERSION='1.2.3';
+export const VERSION='1.2.4';
 const MEMO='notebook-pen';
 const oneLine=v=>String(v||'').replace(/\s+/g,' ').trim();
 
@@ -146,7 +146,7 @@ export function openList(){
  setScreen('list',(pick?header(mode==='add'?'「'+target+'」에 담기':'선택','cancelPick'):header('페르소나 클로젯',''))+
  `<div class="find"><label>${icon('search')}<input id="search" type="search" placeholder="이름, 봇, 로어북, 메모" aria-label="페르소나 검색" value="${esc(query)}"></label>${pick?'':btn('favOnly',icon('star'),'ic','즐겨찾기만 보기')}</div>`+
  (pick?'':'<nav class="chips" aria-label="폴더"></nav><div id="maker"></div>')+
- `<div class="bar">${NOTICE}${pick?'':btn('create',icon('plus'),'quiet mark','새 페르소나 만들기')}${pick?'':folder&&folder!=='none'?btn('addHere','담기','quiet')+btn('folderEdit','수정','quiet','폴더 수정'):btn('pickMany','선택','quiet','여러 명 선택')}</div>`+
+ `<div class="bar">${NOTICE}${pick?'':btn('create',icon('plus'),'quiet mark','새 페르소나 만들기')}${pick?'':folder&&folder!=='none'?btn('addHere','담기','quiet'):btn('pickMany','선택','quiet','여러 명 선택')}</div>`+
  (!pick&&!s.seenTip?`<div class="tip"><b>줄</b>을 누르면 그 페르소나로 바뀌어요.<br>복제, 사진, 메모, 로어북은 <b>⋯</b> 안에 있어요.${btn('seenTip','알겠어요')}</div>`:'')+
  (pick?'':btn('useLast','','last'))+`<div id="scroll" class="${pick?'plain pickMode':''}"><div id="space"></div></div>`+
  (mode==='add'?btn('moveTo','담기','key'):mode==='pick'?`<div class="pair">${btn('join','버전으로 묶기','line')}${btn('chooseFolder','폴더로 옮기기','key')}</div>`:''));
@@ -169,12 +169,15 @@ function drawLast(){
 }
 function drawChips(){
  const s=library(),box=find('.chips');if(!box)return;
- const entries=Object.entries(s.folders),chip=(k,label,dot='')=>`<button type="button" data-action="browse" data-folder="${esc(k)}" aria-pressed="${folder===k}">${dot}<span>${esc(label)}</span></button>`;
+ const entries=Object.entries(s.folders),chip=(k,label,dot='')=>`<button type="button" data-action="browse" data-folder="${esc(k)}" aria-pressed="${folder===k}"${folder===k&&dot?` style="--fc:${folderColor(k)}"`:''}>${dot}<span>${esc(label)}</span>${folder===k&&dot?`<i class="fmenu" data-action="folderEdit" role="button" aria-label="폴더 설정" title="이름·색 바꾸기, 폴더 삭제">${icon('chevron-down')}</i>`:''}</button>`;
  box.innerHTML=chip('','전체')+entries.map(([k,v])=>chip(k,v,dot(k))).join('')+(entries.length?chip('none','폴더 없음'):'')+btn('newFolder',icon('plus')+'새 폴더','new');
- box.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+ // Keep the picked chip, with its ⋯, clear of the sticky 새 폴더 button.
+ const on=box.querySelector('[aria-pressed=true]');if(on){const b=box.getBoundingClientRect(),c=on.getBoundingClientRect(),nb=box.querySelector('.new')?.offsetWidth||0,over=c.right-(b.right-nb-20),under=c.left-(b.left+14);if(over>0)box.scrollLeft+=over;else if(under<0)box.scrollLeft+=under}
 }
 const dot=k=>`<span class="dot" style="background:${folderColor(k)}"></span>`;
-function folderColor(k){const v=library().folderColors[k];return /^#[0-9a-f]{6}$/i.test(v)?v:'#7d8794'}
+// Colors handed out by older versions show as their pastel match; picked colors stay as they are.
+const OLD_COLORS={'#4f74a8':'#a5d2f0','#c9803a':'#f8b894','#4f8f6b':'#a8dcb5','#a45c8f':'#d6b4ea','#7a6cc0':'#c0b6ef','#b8505a':'#f4a3a8','#7d8794':'#c3c9d2'};
+function folderColor(k){const v=String(library().folderColors[k]||'').toLowerCase();return OLD_COLORS[v]||(/^#[0-9a-f]{6}$/.test(v)?v:'#c3c9d2')}
 
 /* ---------- persona files on the server ---------- */
 // The file list only changes when a persona is made or deleted, so opening the closet reuses the last list
@@ -473,12 +476,16 @@ function installDrag(){
   [...find('#space').children].find(c=>c.dataset.id===id)?.querySelector('.grip').focus();
  });
 }
-// Press and hold opens the same screen as the ⋯ button.
+// A real folder's chip (not 전체 or 폴더 없음) under the pointer.
+const folderChip=t=>{const k=t.closest?.('.chips [data-folder]')?.dataset.folder;return k&&k!=='none'&&library().folders[k]?k:''};
+// Press and hold opens the same screen as the ⋯ button; on a folder chip it opens that folder's settings.
 function installHold(){
  let timer=0,x=0,y=0,used=false;
  const stop=()=>{clearTimeout(timer);timer=0};
  root.addEventListener('pointerdown',e=>{
   stop();used=false;
+  const chip=folderChip(e.target);
+  if(chip&&!mode&&e.isPrimary&&!e.button){x=e.clientX;y=e.clientY;timer=setTimeout(()=>{timer=0;if(S.screen==='list'&&!locked()){used=true;folder=chip;folderEdit()}},500);return}
   const card=e.target.closest('.card');
   if(!card||mode||!e.isPrimary||e.button||e.target.closest('.grip,.act'))return;
   x=e.clientX;y=e.clientY;const id=card.dataset.id;
@@ -486,7 +493,10 @@ function installHold(){
  });
  window.addEventListener('pointermove',e=>{if(timer&&Math.hypot(e.clientX-x,e.clientY-y)>9)stop()},{passive:true,capture:true});
  for(const t of ['pointerup','pointercancel','blur'])window.addEventListener(t,stop,true);
- root.addEventListener('contextmenu',e=>{if(e.target.closest('.card'))e.preventDefault()});
+ root.addEventListener('contextmenu',e=>{
+  if(e.target.closest('.card'))e.preventDefault();
+  const chip=folderChip(e.target);if(chip&&!mode&&!locked()){e.preventDefault();used=false;folder=chip;folderEdit()}
+ });
  root.addEventListener('click',e=>{if(used&&e.detail){used=false;e.preventDefault();e.stopImmediatePropagation()}},true);
 }
 
@@ -495,14 +505,22 @@ function makeFolder(name,color){
  const s=library(),label=name.trim();
  if(!label)fail('폴더 이름을 적어 주세요.');
  if(Object.values(s.folders).some(v=>v.trim().toLowerCase()===label.toLowerCase()))fail('같은 이름의 폴더가 있어요.');
- const k=token(),palette=['#4f74a8','#c9803a','#4f8f6b','#a45c8f','#7a6cc0','#b8505a'];
+ const k=token(),palette=['#a5d2f0','#f8b894','#a8dcb5','#d6b4ea','#f3e29a','#f4a3a8'];
  s.folders[k]=label;s.folderColors[k]=color||palette[(Object.keys(s.folders).length-1)%palette.length];save();
  return k;
 }
 const maker=label=>`<div class="row"><input id="folderName" maxlength="60" placeholder="폴더 이름" aria-label="폴더 이름">${btn('createFolder',label,'key')}</div>`;
+// Folder colors: soft pastels in hue order; each dot gets a hairline so it still shows on a light chip.
+const FOLDER_COLORS=['#f4a3a8','#f8b894','#f9d08f','#f3e29a','#cfe49f','#a8dcb5','#9ddad3','#a5d2f0','#aec0ee','#c0b6ef','#d6b4ea','#efb2d4','#e6cba7','#cdbfb4','#c3c9d2'];
 function folderEdit(){
- const s=library();
- setScreen('folder',header('폴더 수정')+NOTICE+`<div class="row"><input type="color" id="folderColor" aria-label="폴더 색" value="${folderColor(folder)}"><input id="folderName" maxlength="60" aria-label="폴더 이름" value="${esc(s.folders[folder])}"></div>${btn('saveFolder','저장','key')}${btn('dropFolder',icon('trash')+'폴더 삭제','line bad')}<small style="margin-top:8px">폴더를 지워도 안에 있는 페르소나는 그대로 남아요.</small>`);
+ const s=library(),n=Object.values(s.locations).filter(v=>v===folder).length,now=folderColor(folder);
+ const own=!FOLDER_COLORS.includes(now);
+ const field=(label,inner)=>`<div class="field"><b>${label}</b><div class="fbox">${inner}</div></div>`;
+ setScreen('folder',header('폴더 설정')+NOTICE+`<div class="fields">`+
+  field('이름',`<input id="folderName" maxlength="60" aria-label="폴더 이름" value="${esc(s.folders[folder])}">`)+
+  field('색',`<div class="swatches" role="radiogroup" aria-label="폴더 색">${FOLDER_COLORS.map(c=>`<label style="--c:${c}"><input type="radio" name="folderColor" value="${c}"${c===now?' checked':''} aria-label="${c}"><span></span></label>`).join('')}<label class="pick${own?' on':''}" style="--c:${now}" title="직접 고르기"><input type="color" id="folderPick" value="${now}" aria-label="색 직접 고르기"><span>${icon('pipette')}</span></label></div><input type="hidden" id="folderColor" value="${now}">`)+
+  `</div><small class="fnote">${n?`페르소나 ${n}명이 들어 있어요. 폴더를 지워도 페르소나는 지워지지 않고 「폴더 없음」으로 가요.`:'빈 폴더예요.'}</small>`+
+  `<div class="pair dActs">${btn('dropFolder',icon('trash')+'<span>삭제</span>','delBtn','폴더 삭제')}${btn('saveFolder','저장','primary')}</div>`);
 }
 function chooseFolder(back){
  const s=library(),one=picked.size===1?[...picked][0]:'',now=one?s.locations[one]||'none':'';
@@ -758,9 +776,9 @@ async function act(button){
     s.folders[folder]=label;s.folderColors[folder]=find('#folderColor').value;save();openList();break;
    }
    case 'dropFolder':
-    if(!armed(button,'한 번 더 누르면 폴더를 지워요'))break;
-    delete s.folders[folder];delete s.folderColors[folder];for(const k in s.locations)if(s.locations[k]===folder)delete s.locations[k];
-    folder='';save();openList();break;
+    if(!armed(button,'한 번 더 누르면 삭제'))break;
+    {let n=0;delete s.folders[folder];delete s.folderColors[folder];for(const k in s.locations)if(s.locations[k]===folder){delete s.locations[k];n++}
+    folder='';save();openList();flash(n?'폴더를 지웠어요. '+n+'명은 「폴더 없음」으로 갔어요':'폴더를 지웠어요');break}
    case 'addHere':mode='add';query='';openList();break;
    case 'pickMany':mode='pick';query='';openList();break;
    case 'cancelPick':mode='';picked.clear();query='';openList();break;
@@ -855,11 +873,12 @@ function mount(){
  updateFace();installMenu();installDrag();installHold();
  host.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();if(S.screen)close();else open()});
  root.addEventListener('click',e=>{
-  const b=e.target.closest('button'),card=e.target.closest('.card');
+  const b=e.target.closest('.fmenu,button'),card=e.target.closest('.card');
   if(b?.dataset.action&&b.dataset.action!=='grip'){e.preventDefault();act(b)}
   else if(!b&&card)act(card.querySelector('.use'));
  });
  root.addEventListener('input',e=>{
+  if(e.target.id==='folderPick'){const v=e.target.value,p=e.target.parentNode;find('#folderColor').value=v;p.style.setProperty('--c',v);p.classList.add('on');for(const r of root.querySelectorAll('[name=folderColor]'))r.checked=false;return}
   const t=e.target;
   if(t.id==='search'){query=t.value;message=null;cancelAnimationFrame(root.typing);root.typing=requestAnimationFrame(()=>filter())}
   else if(t.id==='memo'&&!blocked.has(S.active)){
@@ -872,6 +891,7 @@ function mount(){
   else if(t.id==='showMemo'){s.showMemo=t.checked;save()}
   else if(t.id==='order'){s.order=t.value;s.manualSort=t.value==='manual';if(t.value==='manual')s.manualOrder??=S.rows.map(r=>r.id);save()}
   else if(t.id==='profile'){s.profile=t.value;save()}
+  else if(t.name==='folderColor'){const h=find('#folderColor');if(h)h.value=t.value;find('.swatches .pick')?.classList.remove('on')}
  });
  root.addEventListener('keydown',e=>{
   e.stopPropagation();
