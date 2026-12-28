@@ -221,6 +221,10 @@ header .nameEdit svg{width:14px;height:14px;color:var(--sub);flex:none}
 #panel .card.grp.on{background:var(--on)}
 #panel .card.child{padding-left:34px}
 #panel .card.child .pic,#panel .card.child .pic img{width:32px;height:32px;min-height:32px}
+header b:has(>.aichip)>span{flex:none}
+header b>.aichip{flex:0 1 auto;min-width:0;display:inline-flex;align-items:center;gap:3px;height:22px;padding:0 8px 0 6px;margin-left:2px;border-radius:11px;background:var(--soft);color:var(--sub);font-size:11.5px;font-weight:500;min-height:0}
+header b>.aichip svg{width:12px;height:12px;flex:none}
+header b>.aichip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @supports(-webkit-touch-callout:none){#panel .fbox textarea{font-size:16px}}
 @media(hover:hover){.fieldIcon:hover{background:var(--soft)}}
 `;

@@ -2,7 +2,7 @@
 import * as P from '../../../personas.js';
 import {icon,css} from './ui.js';
 export {P,icon};
-export const VERSION='1.2.2';
+export const VERSION='1.2.3';
 const MEMO='notebook-pen';
 const oneLine=v=>String(v||'').replace(/\s+/g,' ').trim();
 
@@ -87,8 +87,17 @@ export function flash(text){
  setTimeout(()=>{if(message!==mine)return;message=null;if(S.screen==='list')status()},5000);
 }
 export function report(e){flash(e?.plain?e.message:'처리하지 못했어요. '+(e?.message||'다시 시도해 주세요.'))}
+// The AI that translation and suggestions use, shown small beside the closet's title.
+export function aiLabel(){
+ const ctx=context(),id=library().profile;
+ if(id){const p=ctx.extensionSettings.connectionManager?.profiles?.find(x=>x.id===id);return p?String(p.model||p.name):'프로필 없음'}
+ let m='';try{m=ctx.mainApi==='openai'?ctx.getChatCompletionModel?.():ctx.onlineStatus}catch{}
+ m=String(m||'');if(!m||m==='no_connection')return '연결 안 됨';
+ return m.split('/').pop();
+}
+export function refreshAi(){const c=find('.aichip span');if(c){const t=aiLabel();c.textContent=t;c.parentElement.title='번역·제안에 쓸 AI: '+t}}
 export function header(title,back='list',mark=''){
- return `<header>${back?btn(back,icon('arrow-left'),'ic','뒤로'):''}<b>${back?'':icon('shirt')}<span>${esc(title)}</span>${mark?`<i>${icon('check')}${mark}</i>`:''}</b>${back?'':btn('preferences',icon('settings'),'ic','설정')}${btn('close',icon('x'),'ic','닫기')}</header>`;
+ return `<header>${back?btn(back,icon('arrow-left'),'ic','뒤로'):''}<b>${back?'':icon('shirt')}<span>${esc(title)}</span>${mark?`<i>${icon('check')}${mark}</i>`:''}${back?'':btn('preferences',icon('sparkles')+`<span>${esc(aiLabel())}</span>`,'aichip','번역·제안에 쓸 AI: '+aiLabel())}</b>${back?'':btn('preferences',icon('settings'),'ic','설정')}${btn('close',icon('x'),'ic','닫기')}</header>`;
 }
 export const NOTICE='<small id="notice" role="status"></small>';
 export function setScreen(name,html){
@@ -819,7 +828,8 @@ function installMenu(){
  const box=document.querySelector('#extensions_settings2')||document.querySelector('#extensions_settings');
  if(box){
   const el=document.createElement('div');el.id='persona-closet-settings';el.className='extension_container';
-  el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-header" role="button" tabindex="0" style="cursor:pointer"><span style="display:inline-flex;align-items:center;gap:.4em">${mark('1.15em')}<b>페르소나 클로젯</b><small style="opacity:.65">v${VERSION}</small></span><span class="fa-solid fa-chevron-right" aria-hidden="true" style="opacity:.6"></span></div></div>`;
+  // A plain row in the theme's own font, like the other extensions in the list; tapping it opens the closet.
+  el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header" role="button" tabindex="0" title="페르소나 클로젯 열기"><b>👗 페르소나 클로젯 <small style="font-weight:400;opacity:.6">v${VERSION}</small></b><div class="inline-drawer-icon fa-solid fa-circle-chevron-right"></div></div></div>`;
   wire(el.querySelector('.inline-drawer-header'));box.append(el);
  }
  const menu=document.querySelector('#extensionsMenu');
@@ -884,6 +894,7 @@ function mount(){
   reload();
  });
  for(const n of ['PERSONA_UPDATED','PERSONA_RENAMED','PERSONA_LOCK_CHANGED'])listen(n,reload);
+ for(const n of ['ONLINE_STATUS_CHANGED','CHATCOMPLETION_MODEL_CHANGED','MAIN_API_CHANGED','CHATCOMPLETION_SOURCE_CHANGED','CONNECTION_PROFILE_LOADED'])listen(n,()=>setTimeout(refreshAi,50));
  // Sending a message is what really pairs a persona with a bot, however it was selected.
  listen('MESSAGE_SENT',()=>{
   const id=P.user_avatar,k=key(),s=library();
