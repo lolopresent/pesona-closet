@@ -1,5 +1,5 @@
 // Photo albums, backups, deletion and restoring. Loaded the first time one of them is used.
-import {P,S,settings,library,context,power,esc,token,safe,desc,nameOf,thumb,icon,btn,find,fail,save,blocked,header,NOTICE,setScreen,notify,flash,report,openList,armed,invalidate,extraBooks,setExtras,reloadFace,personaFiles,syncPersonas,markDirty,faces,leaving,hide,unhide} from './index.js';
+import {P,S,settings,library,context,power,esc,token,safe,desc,nameOf,thumb,icon,btn,find,fail,save,blocked,header,NOTICE,setScreen,notify,flash,report,openList,armed,invalidate,extraBooks,setExtras,reloadFace,healFaces,personaFiles,syncPersonas,markDirty,faces,leaving,hide,unhide} from './index.js';
 import {convert,frameScreen} from './photo.js';
 
 const button=(action,html,cls='',extra='',label='')=>btn(action,html,cls,label).replace('<button ',`<button data-vault="1" ${extra} `);
@@ -275,6 +275,7 @@ async function redraw(id){
  for(const img of document.querySelectorAll('.mes .avatar img,#user_avatar_block img')){
   const src=img.getAttribute('src')||'';if(src.includes(part)&&(src.split(part)[1]||'&')[0]==='&')img.src=url+'&t='+Date.now();
  }
+ healFaces(0);
 }
 /* ---------- deleting photos ---------- */
 const picks=box=>[...box.querySelectorAll('[aria-pressed=true]')];

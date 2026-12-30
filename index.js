@@ -2,7 +2,7 @@
 import * as P from '../../../personas.js';
 import {icon,css} from './ui.js';
 export {P,icon};
-export const VERSION='1.4.0';
+export const VERSION='1.4.1';
 const MEMO='notebook-pen';
 const oneLine=v=>String(v||'').replace(/\s+/g,' ').trim();
 
@@ -848,6 +848,35 @@ function updateFace(){
  face.title=ok?nameOf(id)+' · 페르소나 클로젯':'페르소나 클로젯';
 }
 export function reloadFace(){face.state='';updateFace()}
+/* ---------- faces in the chat ---------- */
+// SillyTavern swaps a message picture that failed to load for a placeholder and never tries again, even after a new photo is set.
+const personaOf=src=>{
+ try{
+  const u=new URL(src,location.href);
+  if(u.pathname.endsWith('/thumbnail'))return u.searchParams.get('type')==='persona'?u.searchParams.get('file')||'':'';
+  return decodeURIComponent(u.pathname).match(/\/User Avatars\/([^/]+)$/)?.[1]||'';
+ }catch{return ''}
+};
+const MISSING='#chat .mes .avatar .missing-avatar';
+let healing=0;
+export function healFaces(wait=150){clearTimeout(healing);healing=setTimeout(()=>heal().catch(()=>{}),wait)}
+async function heal(){
+ if(!document.querySelector(MISSING))return;
+ const files=new Set(await personaFiles(true)),ctx=context(),now=P.user_avatar,at=Date.now(),names=power().personas;
+ const usable=id=>files.has(id)&&!blocked.has(id);
+ for(const hole of document.querySelectorAll(MISSING)){
+  const m=ctx.chat[Number(hole.closest('.mes').getAttribute('mesid'))];if(!m)continue;
+  let id=m.force_avatar?personaOf(m.force_avatar):m.is_user?now:'';if(!id)continue;
+  // The persona this message was written with is gone: show the one that carries the same name now. The chat file is not changed.
+  if(!usable(id)){
+   const same=Object.keys(names).filter(x=>names[x]===m.name&&usable(x));
+   id=same.includes(now)?now:same.length===1?same[0]:'';if(!id)continue;
+  }
+  const img=new Image();img.alt='';img.dataset.closetFace='1';
+  img.onerror=()=>img.replaceWith(hole);
+  img.src=ctx.getThumbnailUrl('persona',id)+'&t='+at;hole.replaceWith(img);
+ }
+}
 // Fetch the first pictures and build the row template ahead of the first tap.
 function warm(){
  if(S.screen)return;
@@ -919,7 +948,7 @@ function mount(){
  let waiting=0;
  const reload=()=>{updateFace();clearTimeout(waiting);waiting=setTimeout(()=>{if(S.screen==='list')refresh().catch(report)},60)};
  listen('WORLDINFO_ENTRIES_LOADED',appendPersonaLore);
- listen('PERSONA_CHANGED',()=>{loreEpoch++;reload()});
+ listen('PERSONA_CHANGED',()=>{loreEpoch++;reload();healFaces()});
  listen('PERSONA_DELETED',d=>{markDirty();invalidate(d.avatarId)});
  listen('PERSONA_CREATED',d=>{
   markDirty();
@@ -934,7 +963,10 @@ function mount(){
   const id=P.user_avatar,k=key(),s=library();
   if(k&&safe(id)&&!blocked.has(id)&&(s.last[k]!==id||!s.used[id]?.includes(k)))track(id);
  });
- listen('CHAT_CHANGED',()=>{loreEpoch++;close();updateFace()});
+ listen('CHAT_CHANGED',()=>{loreEpoch++;close();updateFace();healFaces()});
+ // Costs nothing until a picture in the chat really fails.
+ document.addEventListener('error',e=>{const t=e.target;if(t instanceof HTMLImageElement&&!t.dataset.closetFace&&t.closest('#chat .mes .avatar'))healFaces()},true);
+ healFaces();
  // Fill the list while the browser is idle so the first tap opens instantly.
  (window.requestIdleCallback||(f=>setTimeout(f,1500)))(()=>refresh(true).then(warm).catch(()=>{}),{timeout:3000});
 }
