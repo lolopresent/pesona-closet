@@ -1,6 +1,7 @@
 // Making a persona from scratch, by hand or with the connected model. Loaded the first time it is opened.
 import {P,S,settings,library,context,esc,icon,btn,find,fail,save,header,NOTICE,setScreen,notify,report,setExtras,bookPicker,bookLabels,captureOrigin,select,showResult,currentFolder,grow,ask as request} from './index.js';
-import {create,portrait} from './vault.js';
+import {create} from './vault.js';
+import {convert,frameScreen} from './photo.js';
 
 const LORE=6000,blank=()=>({name:'',text:'',wish:'',books:[],photo:null,url:'',ai:false,made:false,prev:null});
 let d=blank(),job=null;
@@ -19,11 +20,14 @@ export function compose(){
  if(d.name||d.text||d.wish)notify('쓰던 내용을 이어서 열었어요.');
 }
 function photo(){find('.photo').innerHTML=d.url?`<img alt="" src="${d.url}">`:`<span>${icon('camera')}</span>`}
-async function usePhoto(file){
- const mine=d,blob=await portrait(file);if(mine!==d)return;
- if(d.url)URL.revokeObjectURL(d.url);
- d.photo=blob;d.url=URL.createObjectURL(blob);if(S.screen==='create')photo();
-}
+const usePhoto=file=>frameScreen({title:'얼굴 맞추기',source:file,back:compose,choices:[['이 사진으로 쓰기','key',async frame=>{
+ const mine=d;
+ try{
+  const {full}=await convert(file,frame);if(mine!==d)return;
+  if(d.url)URL.revokeObjectURL(d.url);
+  d.photo=full;d.url=URL.createObjectURL(full);if(S.screen==='frame')compose();
+ }catch(e){if(S.screen==='frame')compose();report(e)}
+}]]});
 function sources(){
  const el=find('#sources');if(!el)return;
  const bot=botNow()?.name,list=[...(d.books.length?['로어북 '+d.books.length+'권']:[]),...(bot?['지금 봇 '+bot]:[])];
