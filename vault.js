@@ -1,5 +1,5 @@
 // Photo albums, backups, deletion and restoring. Loaded the first time one of them is used.
-import {P,S,settings,library,context,power,esc,token,pause,safe,desc,nameOf,thumb,icon,btn,find,fail,save,blocked,header,NOTICE,setScreen,notify,flash,report,openList,armed,invalidate,extraBooks,setExtras,reloadFace,personaFiles,syncPersonas,markDirty} from './index.js';
+import {P,S,settings,library,context,power,esc,token,pause,safe,desc,nameOf,thumb,icon,btn,find,fail,save,blocked,header,NOTICE,setScreen,notify,flash,report,openList,armed,invalidate,extraBooks,setExtras,reloadFace,personaFiles,syncPersonas,markDirty,faces,leaving,hide,unhide} from './index.js';
 
 const button=(action,html,cls='',extra='',label='')=>btn(action,html,cls,label).replace('<button ',`<button data-vault="1" ${extra} `);
 const photoURL=id=>P.getUserAvatar(encodeURIComponent(id));
@@ -141,47 +141,122 @@ async function convert(file){
   const scale=Math.min(1,1200/Math.max(bitmap.width,bitmap.height));
   const draw=(w,h,type,q,crop)=>{const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');
    crop?x.drawImage(bitmap,(bitmap.width-crop)/2,(bitmap.height-crop)/2,crop,crop,0,0,w,h):x.drawImage(bitmap,0,0,w,h);return new Promise(ok=>c.toBlob(ok,type,q))};
-  const full=await draw(Math.max(1,Math.round(bitmap.width*scale)),Math.max(1,Math.round(bitmap.height*scale)),'image/png');
-  const tiny=await draw(144,144,'image/webp',.87,Math.min(bitmap.width,bitmap.height));
+  // WebP is about a tenth of the same picture as PNG and keeps transparency; a browser that cannot write it gives PNG instead.
+  const [full,tiny]=await Promise.all([draw(Math.max(1,Math.round(bitmap.width*scale)),Math.max(1,Math.round(bitmap.height*scale)),'image/webp',.92),draw(144,144,'image/webp',.87,Math.min(bitmap.width,bitmap.height))]);
   if(!full||!tiny)fail('이미지 변환에 실패했어요.');
   return {full,tiny};
  }finally{bitmap.close()}
 }
 export const portrait=async file=>(await convert(file)).full;
-async function keep(file){
- const {full,tiny}=await convert(file),k=token();await io('full/'+k,full);await io('tiny/'+k,tiny);return k;
+// Photos are named .png whatever they hold, so albums from every version share one naming rule; readers go by content.
+async function keep(file,shown){
+ const {full,tiny}=await convert(file),k=token();shown?.(tiny);
+ await Promise.all([io('full/'+k,full),io('tiny/'+k,tiny)]);return k;
+}
+const tinyURL=k=>'/user/files/'+fileName('tiny/'+k);
+const tile=k=>button('replace',`<img alt="" loading="lazy" decoding="async" src="${tinyURL(k)}">`,'',`data-photo="${k}"`,'이 사진으로 바꾸기');
+const galleryOf=id=>S.screen==='gallery'&&S.active===id?find('.gallery'):null;
+function manageButton(){
+ const box=find('.gallery'),some=!!box.querySelector('[data-photo]'),b=find('[data-action=manage]');
+ if(some&&!b)find('[data-action=add]').insertAdjacentHTML('afterend',button('manage','보관함에서 빼기','line'));
+ if(!some&&b){b.remove();box.classList.remove('manage')}
 }
 export async function gallery(id){
  S.active=id;
- setScreen('gallery',header(nameOf(id)+' · 사진','back')+NOTICE+`<div class="gallery"><div><img alt="지금 사진" src="${esc(thumb(id))}"><small>지금 사진</small></div></div><input type="file" multiple accept="image/jpeg,image/png,image/webp,image/avif" hidden style="display:none">${button('add',icon('image-plus')+'사진 넣기','key')}`);
+ setScreen('gallery',header(nameOf(id)+' · 사진','back')+NOTICE+`<div class="gallery"><div><img id="nowPhoto" alt="지금 사진" src="${esc(thumb(id))}"><small>지금 사진</small></div></div><input type="file" multiple accept="image/jpeg,image/png,image/webp,image/avif" hidden style="display:none">${button('add',icon('image-plus')+'사진 넣기','key')}`);
  notify('사진을 여러 장 넣어 두고, 눌러서 바꿔요.');
+ find('input[type=file]').onchange=e=>{const files=[...e.target.files];e.target.value='';addFiles(id,files).catch(report)};
  const page=S.epoch,album=await albumRead(id);if(page!==S.epoch)return;
- find('.gallery').insertAdjacentHTML('beforeend',album.map(k=>button('replace',`<img alt="" loading="lazy" decoding="async" src="/user/files/${fileName('tiny/'+k)}">`,'',`data-photo="${k}"`,'이 사진으로 바꾸기')).join(''));
- if(album.length)S.panel.insertAdjacentHTML('beforeend',button('manage','보관함에서 빼기','line'));
- find('input[type=file]').onchange=e=>addFiles(id,[...e.target.files]).catch(report);
+ const box=find('.gallery');
+ // Photos added while the list was loading are already on screen.
+ box.firstElementChild.insertAdjacentHTML('afterend',album.filter(k=>!box.querySelector(`[data-photo="${k}"]`)).map(tile).join(''));manageButton();
  const old=settings().albumSlots?.[id]?null:await localRead('album/'+id).catch(()=>null);
  if(page===S.epoch&&old?.some(k=>!album.includes(k)))S.panel.insertAdjacentHTML('beforeend',button('migrate','이 기기에 있던 예전 사진 가져오기','line'));
 }
 async function addFiles(id,files){
  if(!files.length)return;
- const album=await albumRead(id);let done=0;
- if(!album.length)await linkPhoto(id,await keep(await original(id)));
+ let done=0,bad=0;const say=t=>{if(galleryOf(id))notify(t)};
+ say('사진 넣는 중…');
+ // The new photo appears as soon as it is resized; the upload goes on behind it.
+ const put=async(file,preview=true)=>{
+  let el=null,url='';
+  try{
+   const k=await keep(file,tiny=>{
+    const box=galleryOf(id);if(!box||!preview)return;
+    url=URL.createObjectURL(tiny);el=document.createElement('div');el.className='wait';el.innerHTML=`<img alt="" src="${url}">`;box.append(el);
+   });
+   await linkPhoto(id,k);
+   const box=galleryOf(id);
+   if(box&&!box.querySelector(`[data-photo="${k}"]`)){
+    const holder=document.createElement('div');holder.innerHTML=tile(k);const b=holder.firstElementChild;
+    if(url)b.querySelector('img').src=url;
+    if(el?.parentNode===box)el.replaceWith(b);else box.append(b);
+    manageButton();
+   }
+   return k;
+  }finally{el?.remove();if(url)setTimeout(()=>URL.revokeObjectURL(url),60000)}
+ };
+ if(!(await albumRead(id)).length){await put(await original(id),false)}
  for(const f of files){
   if(blocked.has(id))break;
-  try{await linkPhoto(id,await keep(f));done++}catch{break}
-  if(S.active===id)notify(done+' / '+files.length+'장 저장 중…');
+  try{await put(f);done++}catch(e){console.warn('[Persona Closet] Could not add a photo.',e);bad++}
+  if(done+bad<files.length)say((done+bad)+' / '+files.length+'장 넣는 중…');
   await pause();
  }
- if(S.active===id&&S.screen==='gallery'){await gallery(id);flash(done+'장 넣었어요'+(done<files.length?'. 나머지는 파일 형식과 저장 공간을 확인하세요.':'. 쓸 사진을 누르세요.'))}
+ flash(done+'장 넣었어요'+(bad?'. '+bad+'장은 넣지 못했어요. 파일 형식과 저장 공간을 확인하세요.':galleryOf(id)?'. 쓸 사진을 누르세요.':''));
 }
-async function choose(id,k){
- if(!(await albumRead(id)).includes(k))return;
- if(find('.gallery').classList.contains('manage')){await linkPhoto(id,k,'drop');await gallery(id);flash('보관함에서 뺐어요. 지금 쓰는 사진은 그대로예요.');return}
- const file=await io('full/'+k);if(await backup(id,'사진'))await live(id);await sendPhoto(file,id);
- // Only the small picture is waited for; the full-size one and SillyTavern's own list catch up in the background.
- await fetch(thumb(id),{cache:'reload'}).catch(()=>{});reloadFace();
- fetch(photoURL(id),{cache:'reload'}).catch(()=>{});syncPersonas(id);
- if(S.screen==='gallery'&&S.active===id){await gallery(id);flash('사진을 바꿨어요')}
+// Which album photo a persona shows now. The server's file tag proves that nobody has replaced the picture since,
+// and then the old picture is already safe in the album and needs no backup.
+const photoTag=async id=>{const r=await fetch(photoURL(id),{method:'HEAD',cache:'no-store'});if(!r.ok||blocked.has(id))fail('이 페르소나가 더 이상 없어요.');return r.headers.get('etag')||''};
+const albumPhoto=(id,tag,album)=>{const now=library().photoNow?.[id];return now&&tag&&now.tag===tag&&album.includes(now.k)?now.k:''};
+async function markPhoto(id,k){
+ const tag=await photoTag(id).catch(()=>''),s=library();if(blocked.has(id))return;
+ if(tag)(s.photoNow??={})[id]={k,tag};else if(s.photoNow)delete s.photoNow[id];
+ save();
+}
+// One change at a time for each persona; when several photos are tapped quickly only the last one is sent.
+const jobs=new Map(),wanted=new Map();
+function show(id,src){
+ if(src)faces.set(id,src);else faces.delete(id);
+ if(id===P.user_avatar)reloadFace();
+ if(galleryOf(id))find('#nowPhoto').src=thumb(id);
+}
+function choose(id,k){
+ const want={k,before:wanted.get(id)?.before??(faces.get(id)||'')};wanted.set(id,want);
+ show(id,tinyURL(k));notify('사진을 바꾸는 중…');
+ const job=(jobs.get(id)||Promise.resolve()).then(async()=>{
+  if(wanted.get(id)!==want)return;
+  try{
+   await change(id,k);
+   wanted.get(id).before=tinyURL(k);
+   if(wanted.get(id)===want)flash('사진을 바꿨어요');
+  }catch(e){
+   if(wanted.get(id)===want&&!blocked.has(id))show(id,want.before);
+   report(e);
+  }finally{if(wanted.get(id)===want)wanted.delete(id)}
+ });
+ jobs.set(id,job);job.finally(()=>{if(jobs.get(id)===job)jobs.delete(id)});
+}
+async function change(id,k){
+ const [file,tag,album]=await Promise.all([io('full/'+k),photoTag(id),albumRead(id)]);
+ if(!albumPhoto(id,tag,album))await backup(id,'사진');
+ await sendPhoto(file,id);await markPhoto(id,k);
+ redraw(id).catch(()=>{});
+}
+// Show the new picture in SillyTavern's own chat and persona list without rebuilding either.
+async function redraw(id){
+ const url=context().getThumbnailUrl('persona',id);
+ await fetch(url,{cache:'reload'});
+ const part='type=persona&file='+encodeURIComponent(id);
+ for(const img of document.querySelectorAll('.mes .avatar img,#user_avatar_block img')){
+  const src=img.getAttribute('src')||'';if(src.includes(part)&&(src.split(part)[1]||'&')[0]==='&')img.src=url+'&t='+Date.now();
+ }
+}
+// Taking photos out stays in the same mode, so several can be tapped in a row.
+async function takeOut(id,k,b){
+ b.remove();manageButton();notify('보관함에서 뺐어요. 지금 쓰는 사진은 그대로예요.');
+ try{await linkPhoto(id,k,'drop')}
+ catch(e){const box=galleryOf(id);if(box){box.insertAdjacentHTML('beforeend',tile(k));manageButton()}throw e}
 }
 async function migrate(id){
  const legacy=await localRead('album/'+id)||[],album=await albumRead(id);let n=0;
@@ -202,34 +277,41 @@ async function allBackups(){
 }
 // Returns false when nothing was stored because this persona already has a backup of the same picture.
 async function backup(id,kind){
- await live(id);
- const s=library(),blob=await original(id),hash=await fingerprint(blob),image=hash+'.'+(EXT[blob.type]||'png');
+ // A picture that came from the album is backed up from there: the server's own copy of it is many times larger.
+ const s=library(),[tag,album]=await Promise.all([photoTag(id),albumRead(id)]),from=albumPhoto(id,tag,album);
+ const blob=(from&&await io('full/'+from).catch(()=>null))||await original(id),hash=await fingerprint(blob),image=hash+'.'+(EXT[blob.type]||'png');
  // A photo switch keeps one backup per persona and picture, so switching back and forth adds nothing new.
  const photo=kind==='사진',ref=photo?await fingerprint(new TextEncoder().encode(id+'\n'+hash)):token();
  const picture=stored('image/'+image);
  if(photo&&(await Promise.all([stored(ref),stored('info/'+ref),picture])).every(Boolean))return false;
- if(!(await picture))await io('image/'+image,blob);
- const record={id,name:nameOf(id),...structuredClone(desc(id)),closetExtraBooks:extraBooks(id),closetNote:s.notes[id],closetOrigin:s.origins[id],closetParent:s.parents[id],family:s.families[id]||id,folder:s.locations[id],text:desc(id).description||'',album:await albumRead(id),image,hash};
- await io(ref,record);await io('info/'+ref,{ref,name:record.name,kind,date:Date.now(),id,image});
- if(!(await io('info/'+ref))?.ref)fail('백업을 확인할 수 없어요.');
+ const record={id,name:nameOf(id),...structuredClone(desc(id)),closetExtraBooks:extraBooks(id),closetNote:s.notes[id],closetOrigin:s.origins[id],closetParent:s.parents[id],family:s.families[id]||id,folder:s.locations[id],text:desc(id).description||'',album,image,hash};
+ // The entry that makes a backup visible is written last, once everything it points to is stored.
+ await Promise.all([io(ref,record),picture.then(has=>has?null:io('image/'+image,blob))]);
+ await io('info/'+ref,{ref,name:record.name,kind,date:Date.now(),id,image});
  return true;
 }
+// The persona leaves the screen at once. Nothing is removed from the settings until the backup is stored and
+// the server has deleted the file, so if anything fails the persona simply comes back.
 export async function remove(id){
- if(!id||blocked.has(id))return;
+ if(!id||blocked.has(id)||leaving.has(id))return;
  if(P.user_avatar===id)fail('먼저 다른 페르소나로 바꿔 주세요.');
- const name=nameOf(id),ctx=context(),chat=ctx.chatMetadata,turn=S.epoch;
- notify('백업하고 지우는 중…');
- await backup(id,'삭제');
- if(turn!==S.epoch||blocked.has(id)||nameOf(id)!==name||chat!==context().chatMetadata)fail('그사이 화면이 바뀌어서 지우지 않았어요.');
- if(P.user_avatar===id)fail('지금 쓰고 있는 페르소나예요.');
- const r=await post('/api/avatars/delete',{avatar:id});if(!r.ok)fail('지우지 못했어요. 백업은 남아 있어요.');
+ const name=nameOf(id),ctx=context();
+ hide(id);flash('「'+name+'」 지우는 중…');
+ try{
+  await jobs.get(id);
+  await backup(id,'삭제');
+  if(P.user_avatar===id)fail('지금 쓰고 있는 페르소나예요.');
+  const r=await post('/api/avatars/delete',{avatar:id});if(!r.ok&&r.status!==404)fail('백업은 남아 있어요.');
+ }catch(e){
+  unhide(id);fail('「'+name+'」 지우지 못했어요. '+(e?.plain?e.message:'연결을 확인하고 다시 눌러 주세요.'));
+ }
  const p=power();delete p.personas[id];delete p.persona_descriptions[id];if(p.default_persona===id)p.default_persona=null;
- const locked=chat===context().chatMetadata&&chat.persona===id;if(locked)delete chat.persona;
+ const chat=context().chatMetadata,pinned=chat?.persona===id;if(pinned)delete chat.persona;
  markDirty();invalidate(id);save();
  const event=ctx.eventTypes.PERSONA_DELETED;if(event)await ctx.eventSource.emit(event,{avatarId:id,name});
- if(locked)await ctx.saveMetadata();
+ if(pinned)await ctx.saveMetadata();
  await syncPersonas();
- if(S.screen==='list')flash('「'+name+'」 지웠어요. 설정에서 되살릴 수 있어요');
+ flash('「'+name+'」 지웠어요. 설정에서 되살릴 수 있어요');
 }
 export async function bin(known){
  setScreen('bin',header('되살리기','preferences')+NOTICE);notify('불러오는 중…');
@@ -261,7 +343,7 @@ export async function act(a,b,id){
  const ref=b.closest('[data-ref]')?.dataset.ref;
  if(a==='add')find('input[type=file]').click();
  else if(a==='manage'){const on=find('.gallery').classList.toggle('manage');b.textContent=on?'다 뺐어요':'보관함에서 빼기';notify(on?'뺄 사진을 누르세요.':'쓸 사진을 누르세요.')}
- else if(a==='replace')await choose(id,b.dataset.photo);
+ else if(a==='replace'){if(find('.gallery').classList.contains('manage'))takeOut(id,b.dataset.photo,b).catch(report);else choose(id,b.dataset.photo)}
  else if(a==='migrate')await migrate(id);
  else if(a==='restore'){b.disabled=true;notify('되살리는 중…');await restore(ref)}
  else if(a==='purge'&&armed(b,'완전히'))await purge(ref);

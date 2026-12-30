@@ -2,7 +2,7 @@
 import * as P from '../../../personas.js';
 import {icon,css} from './ui.js';
 export {P,icon};
-export const VERSION='1.2.4';
+export const VERSION='1.2.5';
 const MEMO='notebook-pen';
 const oneLine=v=>String(v||'').replace(/\s+/g,' ').trim();
 
@@ -15,13 +15,17 @@ export const pause=()=>new Promise(resolve=>setTimeout(resolve,0));
 export const safe=id=>typeof id==='string'&&!!id&&!/[\\/]/.test(id)&&id!=='.'&&id!=='..';
 export const desc=id=>power().persona_descriptions[id]||{};
 export const nameOf=id=>power().personas[id]||id;
-export const thumb=id=>context().getThumbnailUrl('persona',id);
+// A picture changed in this session is shown from here at once, before the server has finished with it.
+export const faces=new Map();
+export const thumb=id=>faces.get(id)||context().getThumbnailUrl('persona',id);
 export const key=()=>{const c=P.getCurrentConnectionObj();return c?c.type+':'+c.id:''};
 export const fail=message=>{throw Object.assign(new Error(message),{plain:true})}; // plain: already written for the user
 export const save=()=>context().saveSettingsDebounced();
 export const btn=(action,html,cls='',label='')=>`<button type="button" data-action="${action}" class="${cls}"${label?` aria-label="${esc(label)}" title="${esc(label)}"`:''}>${html}</button>`;
 export const find=selector=>root.querySelector(selector);
 export const S={epoch:0,screen:'',active:'',panel:null,rows:[]};
+// leaving: hidden from the closet while its backup and deletion run in the background.
+export const leaving=new Set();
 export const blocked=new Set(),drafts=new Map(),cache=new Map();
 const loadEdit=()=>import('./edit.js'),loadVault=()=>import('./vault.js'),loadCreate=()=>import('./create.js');
 const collator=new Intl.Collator('ko',{numeric:true});
@@ -209,7 +213,7 @@ export async function refresh(prime=false){
  const {personas,persona_descriptions}=ctx.powerUserSettings,next=[],live=new Set();
  let slice=performance.now();
  for(const id of ids){
-  if(!safe(id)||blocked.has(id)||live.has(id))continue;
+  if(!safe(id)||blocked.has(id)||leaving.has(id)||live.has(id))continue;
   // Skip pictures whose persona was never finished.
   if(/^pc-[0-9a-f]{32}\.png$/.test(id)&&!Object.hasOwn(personas,id)&&!Object.hasOwn(persona_descriptions,id))continue;
   live.add(id);
@@ -591,7 +595,7 @@ export function details(id){
  fold('bookMenu','로어북','','')+
  (facts.length||mates>1?fold('history',mates>1?'버전':'출처','',(mates>1?`<small>같은 인물을 세계관마다 복제해 둔 다른 버전이에요. 목록에서는 하나로 접혀 보여요.</small><div class="mates">${others.map(x=>`<button type="button" data-action="mate" data-id="${esc(x.id)}"><img alt="" src="${esc(thumb(x.id))}"><span><b>${esc(nameOf(x.id))}</b><small>${esc(intro(x))}</small></span>${icon('chevron-right')}</button>`).join('')}</div>`:'')+facts.map(f=>`<small>${esc(f)}</small>`).join('')+(mates>1?btn('leaveGroup','이 페르소나만 버전 묶음에서 빼기','flink'):'')):'')+
  field('메모',`<textarea id="memo" rows="1" aria-label="메모" placeholder="메모 추가">${esc(memo)}</textarea>`)+
- `</div>`+(active?'':`<div class="pair dActs">${btn('delete',icon('trash')+'<span>삭제</span>','delBtn','페르소나 삭제')}${btn('use','이 페르소나로 바꾸기','primary')}</div>`));
+ `</div><div class="pair dActs">${btn('delete',icon('trash')+'<span>삭제</span>','delBtn','페르소나 삭제')}${active?'<button type="button" class="primary" disabled>지금 쓰는 페르소나</button>':btn('use','이 페르소나로 바꾸기','primary')}</div>`);
  if(mates>1)find('#history .val small').textContent='다른 버전 '+others.length+'개';else if(find('#history'))find('#history .val small').textContent=from?from+'에서 복제':facts[0].replace(' · ',': ');
  textEditor(id);
  fitArea(find('#memo'));
@@ -643,7 +647,7 @@ async function saveText(id,button){
  if(S.screen==='details'&&S.active===id){details(id);flash('저장했어요')}
 }
 async function confirmUse(id){
- if(!safe(id)||blocked.has(id))return;
+ if(!safe(id)||blocked.has(id)||leaving.has(id))return;
  await P.setUserAvatar(id,{toastPersonaNameChange:false});
  if(P.user_avatar===id)track(id);
 }
@@ -665,10 +669,11 @@ export function invalidate(id){
  if(!safe(id)||blocked.has(id))return;
  loreEpoch++;sequence++;
  const s=library(),up=s.parents[id];
- blocked.add(id);cache.delete(id);drafts.delete(id);edits.delete(id);picked.delete(id);originals.delete(id);
+ blocked.add(id);leaving.delete(id);faces.delete(id);cache.delete(id);drafts.delete(id);edits.delete(id);picked.delete(id);originals.delete(id);
  // Copies of a removed copy keep pointing at the remaining original.
  for(const k in s.parents)if(s.parents[k]===id){if(up)s.parents[k]=up;else delete s.parents[k]}
  for(const g of ['extraBooks','locations','families','parents','origins','notes','fieldPrefs','favorites','recent','used','intros'])delete s[g][id];
+ if(s.photoNow)delete s.photoNow[id];
  for(const k in s.last)if(s.last[k]===id)delete s.last[k];
  if(Array.isArray(s.manualOrder))s.manualOrder=s.manualOrder.filter(k=>k!==id);
  // A reused filename must not read the previous owner's photo references.
@@ -676,6 +681,13 @@ export function invalidate(id){
  S.rows=S.rows.filter(r=>r.id!==id);studio?.gone(id);save();updateFace();
  if(panelVisible()&&S.active===id&&S.screen!=='list')openList();else filter(false);
 }
+
+export function hide(id){
+ leaving.add(id);sequence++;cache.delete(id);picked.delete(id);
+ S.rows=S.rows.filter(r=>r.id!==id);
+ if(S.screen&&S.active===id)openList();else if(S.screen==='list')filter(false);
+}
+export function unhide(id){leaving.delete(id);markDirty();if(S.screen==='list')refresh().catch(report)}
 
 /* ---------- translation ---------- */
 let translator=null;
@@ -795,10 +807,12 @@ async function act(button){
    case 'preferences':preferences();break;
    case 'seenTip':s.seenTip=true;save();button.closest('.tip').remove();break;
    case 'delete':
-    if(P.user_avatar===id){flash('사용 중에는 삭제할 수 없어요. 먼저 다른 페르소나로 바꿔 주세요.');break}
-    if(armed(button,'한 번 더 누르면 삭제'))await (await loadVault()).remove(id);break;
+    if(P.user_avatar===id){flash('지금 쓰는 페르소나예요. 다른 페르소나로 바꾼 뒤에 지워 주세요.');S.panel.scrollTop=0;break}
+    // Not awaited: the row goes away at once and the rest finishes even if the closet is closed.
+    if(armed(button,'한 번 더 누르면 삭제')){const vault=await loadVault();vault.remove(id).catch(report)}
+    break;
    case 'tidy':await (await loadEdit()).tidy(button);break;
-   case 'photos':await (await loadVault()).gallery(id);break;
+   case 'photos':{const page=S.epoch,vault=await loadVault();if(page===S.epoch)vault.gallery(id).catch(report);break}
    case 'bin':await (await loadVault()).bin();break;
    default:if(button.dataset.vault)await (await loadVault()).act(a,button,id);else await studio?.act(a,button);
   }
