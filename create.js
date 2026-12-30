@@ -21,12 +21,16 @@ export function compose(){
 }
 function photo(){find('.photo').innerHTML=d.url?`<img alt="" src="${d.url}">`:`<span>${icon('camera')}</span>`}
 const usePhoto=file=>frameScreen({title:'얼굴 맞추기',source:file,back:compose,choices:[['이 사진으로 쓰기','key',async frame=>{
- const mine=d;
+ const mine=d, page=S.epoch, ticket=Symbol();
+ mine.photoJob=ticket;
+ const active=()=>mine===d&&mine.photoJob===ticket&&S.epoch===page&&S.screen==='frame';
  try{
-  const {full}=await convert(file,frame);if(mine!==d)return;
+  const {full}=await convert(file,frame);if(!active())return;
+  mine.photoFailed=false;
   if(d.url)URL.revokeObjectURL(d.url);
   d.photo=full;d.url=URL.createObjectURL(full);if(S.screen==='frame')compose();
- }catch(e){if(S.screen==='frame')compose();report(e)}
+ }catch(e){if(active()){mine.photoFailed=true;compose();report(e)}}
+ finally{if(mine.photoJob===ticket)delete mine.photoJob}
 }]]});
 function sources(){
  const el=find('#sources');if(!el)return;
@@ -96,6 +100,8 @@ async function make(){
 
 /* ---------- saving ---------- */
 async function store(){
+ if(d.photoJob)return fail('사진을 변환하고 있어요. 잠시 뒤 다시 저장해 주세요.');
+ if(d.photoFailed&&!confirm('사진 변환에 실패했어요. 이전 사진이나 기본 사진으로 저장할까요?'))return;
  const name=d.name.trim(),[link='',...extras]=d.books,ctx=context(),turn=S.epoch,mine=d,folder=currentFolder();
  if(!name){find('#name').focus();fail('이름을 적어 주세요.')}
  if(extras.length&&(!ctx.eventTypes.WORLDINFO_ENTRIES_LOADED||!ctx.loadWorldInfo))fail('이 실리태번 버전은 로어북을 한 권만 연결할 수 있어요.');
@@ -104,6 +110,7 @@ async function store(){
  try{
   let blob=d.photo;
   if(!blob){const r=await fetch('/img/user-default.png');if(!r.ok)fail('기본 그림을 불러오지 못했어요. 사진을 넣어 주세요.');blob=await r.blob()}
+  if(mine!==d||turn!==S.epoch||mine.photoJob)return;
   const birth=captureOrigin(mine.books.slice()),id=await create({name,text:mine.text,title:'',position:0,depth:2,role:0,lorebook:link},blob),s=library();
   setExtras(id,extras);s.origins[id]=birth;if(folder)s.locations[id]=folder;s.recent[id]=Date.now();save();
   if(mine.url)URL.revokeObjectURL(mine.url);if(d===mine)d=blank();
