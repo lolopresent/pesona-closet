@@ -2,7 +2,7 @@
 import * as P from '../../../personas.js';
 import {icon,css} from './ui.js';
 export {P,icon};
-export const VERSION='1.3.0';
+export const VERSION='1.4.0';
 const MEMO='notebook-pen';
 const oneLine=v=>String(v||'').replace(/\s+/g,' ').trim();
 
