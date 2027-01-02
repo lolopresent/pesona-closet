@@ -1,5 +1,5 @@
 // Photo albums, backups, deletion and restoring. Loaded the first time one of them is used.
-import {P,S,settings,library,context,power,esc,token,safe,desc,nameOf,thumb,icon,btn,find,fail,save,blocked,header,NOTICE,setScreen,notify,flash,report,openList,armed,invalidate,extraBooks,setExtras,reloadFace,healFaces,personaFiles,syncPersonas,markDirty,faces,leaving,hide,unhide} from './index.js';
+import {P,S,settings,library,context,power,esc,token,safe,desc,nameOf,thumb,icon,btn,find,fail,save,blocked,header,NOTICE,setScreen,notify,flash,report,openList,armed,invalidate,extraBooks,setExtras,pausedBooks,setPaused,reloadFace,healFaces,personaFiles,syncPersonas,markDirty,faces,leaving,hide,unhide} from './index.js';
 import {convert,frameScreen} from './photo.js';
 
 const button=(action,html,cls='',extra='',label='')=>btn(action,html,cls,label).replace('<button ',`<button data-vault="1" ${extra} `);
@@ -387,7 +387,7 @@ async function backup(id,kind){
  const photo=kind==='사진',ref=photo?await fingerprint(new TextEncoder().encode(id+'\n'+hash)):token();
  const picture=stored('image/'+image);
  if(photo&&(await Promise.all([stored(ref),stored('info/'+ref),picture])).every(Boolean))return false;
- const record={id,name:nameOf(id),...structuredClone(desc(id)),closetExtraBooks:extraBooks(id),closetNote:s.notes[id],closetOrigin:s.origins[id],closetParent:s.parents[id],family:s.families[id]||id,folder:s.locations[id],text:desc(id).description||'',album,image,hash};
+ const record={id,name:nameOf(id),...structuredClone(desc(id)),closetExtraBooks:extraBooks(id),closetPaused:pausedBooks(id),closetNote:s.notes[id],closetOrigin:s.origins[id],closetParent:s.parents[id],family:s.families[id]||id,folder:s.locations[id],text:desc(id).description||'',album,image,hash};
  // The entry that makes a backup visible is written last, once everything it points to is stored.
  backupAlbums.set(ref,album);
  await Promise.all([io(ref,record),picture.then(has=>has?null:io('image/'+image,blob))]);
@@ -430,6 +430,7 @@ async function restore(ref){
  const id=await create(entry,entry.blob),s=library();
  s.families[id]=entry.family||entry.id;
  if(Array.isArray(entry.closetExtraBooks))setExtras(id,entry.closetExtraBooks);
+ if(Array.isArray(entry.closetPaused)&&entry.closetPaused.length)setPaused(id,entry.closetPaused);
  if(typeof entry.closetNote==='string')s.notes[id]=entry.closetNote;
  if(entry.closetOrigin)s.origins[id]=entry.closetOrigin;else delete s.origins[id];
  if(entry.closetParent&&safe(entry.closetParent)&&power().personas[entry.closetParent])s.parents[id]=entry.closetParent;

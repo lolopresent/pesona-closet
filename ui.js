@@ -115,9 +115,9 @@ pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;background
 #translation pre{margin-top:6px;border-left:3px solid var(--accent);border-radius:0 10px 10px 0}
 summary{display:flex;align-items:center;gap:7px;list-style:none;font-weight:600;font-size:13px;min-height:40px}summary::-webkit-details-marker{display:none}summary small{margin-left:auto;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:68%}summary svg{width:16px;height:16px;color:var(--sub)}details[open]>summary svg{transform:rotate(180deg)}
 details.box{border-bottom:1px solid var(--line)}.quick+details.box{margin-top:8px}.box[open]{padding-bottom:10px}.box>.line{margin-top:10px}.box label.f{display:grid;grid-template-columns:104px 1fr;align-items:center;font-size:13px;margin-top:6px}
-.books{background:var(--card);border-radius:12px;padding:4px;max-height:min(212px,30dvh);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}.books+small{margin-top:6px}
-.books>div{display:flex;align-items:center;border-radius:9px;padding-right:4px}.books label{flex:1;min-width:0;display:flex;align-items:center;gap:9px;min-height:40px;padding:4px 8px;cursor:pointer}.books label span{overflow-wrap:anywhere;line-height:1.35}.books label small{margin-left:auto;flex:none}
-.books .yes{background:var(--on)}.books>small{padding:10px}.books em{font:600 12px/24px system-ui,sans-serif;background:var(--key);color:var(--keyink);border-radius:12px;padding:0 9px;flex:none}.books button{flex:none;font-size:12px;min-height:30px;padding:0 9px;color:var(--accent)}
+.books{background:var(--card);border-radius:12px;padding:4px;max-height:min(212px,30dvh);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+
+.books>small{padding:10px}
 .bookFind{margin-bottom:6px!important}
 .set{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;border-bottom:1px solid var(--line);cursor:pointer}.set select{width:auto;max-width:58%;font-size:14px;height:38px;padding:0 8px}
 .go span{text-align:left;padding:7px 0}.go{text-align:left;width:100%;justify-content:space-between;min-height:52px;border-radius:0;border-bottom:1px solid var(--line)}
@@ -186,8 +186,6 @@ header .nameEdit svg{width:14px;height:14px;color:var(--sub);flex:none}
 #panel .fmore .bookFind{height:38px;margin:0 0 8px!important;padding:0 12px;font-size:13px;background:var(--soft);border-radius:10px}
 #panel .fmore .bookFind:focus{background:var(--card);outline:none;box-shadow:inset 0 0 0 1.5px var(--accent),0 2px 10px #1a20301f}
 #panel .fmore .books{background:var(--card);border-radius:10px;padding:4px}
-#panel .fmore .books label{min-height:38px;font-size:13px}
-#panel .fmore .books+small{display:block;margin-top:6px;font-size:12px;color:var(--sub)}
 #panel .fmore>small+small{margin-top:2px}
 #panel .fmore>.line{background:var(--btn);color:var(--btnink);font-weight:600;min-height:38px;border-radius:10px;margin-top:10px}
 #panel .fbox textarea:focus,#panel .fbox textarea.open{color:var(--ink)}
@@ -254,4 +252,25 @@ header b>.aichip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #panel .fnote{margin:10px 0 0 50px;font-size:12.5px;color:var(--sub);line-height:1.5}
 @supports(-webkit-touch-callout:none){#panel .fbox textarea{font-size:16px}}
 @media(hover:hover){.fieldIcon:hover{background:var(--soft)}}
+/* linked lorebooks */
+.linkHead{display:flex;align-items:center;min-height:32px;gap:8px}.linkHead small{flex:1;min-width:0}
+:is(.linkHead,.bookNote) button{flex:none;min-height:32px;padding:0 6px;font-size:12.5px;font-weight:600;color:var(--accent)}
+.links{background:var(--card);border-radius:10px;padding:2px 4px}
+.links>*{display:flex;align-items:center;gap:2px;min-height:46px;padding:3px 0 3px 8px}.links>*+*{border-top:1px solid var(--line)}
+.links>label{gap:10px;cursor:pointer}
+.bookName{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:1px;font-size:13px;line-height:1.35;overflow-wrap:anywhere}
+.bookName>span{max-width:100%}.bookName em{font:600 11px/18px system-ui,sans-serif;background:var(--key);color:var(--keyink);border-radius:5px;padding:0 6px}
+.bookName .main{min-height:24px;font-size:12px;color:var(--accent)}.bookName .bad{color:var(--bad)}
+.links .ic{color:var(--sub);min-height:40px}.links .ic svg{width:16px;height:16px}
+.linked .pair{margin-top:8px}.linked .pair button{min-height:40px;font-size:13px}
+.addBook{width:100%;min-height:38px;margin-top:6px;border:1px dashed color-mix(in srgb,var(--sub) 45%,transparent);color:var(--sub);font-size:13px;font-weight:600}.addBook svg{width:15px;height:15px}
+.linked:not(:empty)~.adder{margin-top:6px}
+#panel .books .addRow{width:100%;justify-content:flex-start;gap:8px;min-height:40px;padding:4px 8px;font-size:13px;color:var(--ink);text-align:left}
+.addRow svg{width:15px;height:15px;color:var(--accent)}.addRow span{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.35}.addRow small{flex:none}
+.bookNote{display:flex;align-items:center;gap:6px;margin-top:6px}.bookNote:empty{display:none}.bookNote small{flex:1;min-width:0}.bookNote svg{width:14px;height:14px}
+@media(hover:hover){.links .ic:hover{color:var(--ink)}.addRow:hover,.addBook:hover{background:var(--soft)}}
+.links .sw{flex:none;width:40px;min-height:40px;margin-left:-6px}.sw i{position:relative;width:30px;height:18px;border-radius:9px;background:color-mix(in srgb,var(--sub) 45%,transparent);transition:background .15s}
+.sw i::after{content:'';position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:transform .15s}.sw[aria-checked=true] i{background:var(--accent)}.sw[aria-checked=true] i::after{transform:translateX(12px)}
+:host([data-dark]) .sw[aria-checked=true] i{background:#5f8fd0}.links .off .bookName>span{opacity:.5}
+.links>div>.main{flex:none;min-height:36px;padding:0 6px;font-size:12px;font-weight:600;color:var(--accent)}.linked .none{padding:10px 0}
 `;
