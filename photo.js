@@ -73,7 +73,7 @@ export async function convert(file,frame=null){
 export async function frameScreen({title,source,start,choices,back}){
  const tall=Number(context().powerUserSettings.avatar_style)===1; // SillyTavern's rectangular avatars show all of the 2:3 picture
  setScreen('frame',`<header><button type="button" class="ic" id="frameBack" aria-label="뒤로" title="뒤로">${icon('arrow-left')}</button><b><span>${esc(title)}</span></b><button type="button" data-action="close" class="ic" aria-label="닫기" title="닫기">${icon('x')}</button></header>`+NOTICE+
- `<div class="stage${tall?' tall':''}" tabindex="0" role="group" aria-label="사진 맞추기. 화살표로 옮기고 더하기와 빼기로 확대해요"><img alt="" draggable="false"><i></i></div><label class="zoom">${icon('zoom-out')}<input type="range" min="0" max="100" step="any" value="0" aria-label="확대">${icon('zoom-in')}</label><div class="pair">${choices.map((c,i)=>`<button type="button" data-n="${i}" class="${c[1]}" disabled>${c[0]}</button>`).join('')}</div>`);
+ `<div class="stage${tall?' tall':''}" tabindex="0" role="group" aria-label="사진 위치 조정. 화살표로 옮기고 더하기와 빼기로 확대해요"><img alt="" draggable="false"><i></i></div><label class="zoom">${icon('zoom-out')}<input type="range" min="0" max="100" step="any" value="0" aria-label="확대">${icon('zoom-in')}</label><div class="pair">${choices.map((c,i)=>`<button type="button" data-n="${i}" class="${c[1]}" disabled>${c[0]}</button>`).join('')}</div>`);
  const page=S.epoch,stage=find('.stage'),img=stage.querySelector('img'),range=find('.zoom input'),buttons=[...S.panel.querySelectorAll('[data-n]')];
  find('#frameBack').onclick=back;notify('사진을 여는 중…');
  let look;
@@ -114,6 +114,6 @@ export async function frameScreen({title,source,start,choices,back}){
   e.preventDefault();
  };
  range.oninput=()=>zoom(most*Math.pow(least/most,range.value/100));
- settle();slide();stage.classList.add('ready');notify('끌어서 옮기고, 두 손가락이나 막대로 확대해요. 밝은 곳만 보여요.');
+ settle();slide();stage.classList.add('ready');notify('끌어서 옮기고, 두 손가락이나 슬라이더로 확대해요. 밝은 곳만 보여요.');
  buttons.forEach((b,i)=>{b.disabled=false;b.onclick=()=>{for(const o of buttons)o.disabled=true;choices[i][2]({x,y,w,h:w*ratio})}});
 }

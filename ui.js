@@ -160,22 +160,13 @@ details.box{border-bottom:1px solid var(--line)}.quick+details.box{margin-top:8p
 #panel .fbox textarea:focus,#panel .fbox textarea.open{background:var(--card);outline:none;box-shadow:inset 0 0 0 1.5px var(--accent),0 2px 10px #1a20301f}
 #panel .fbox textarea:hover:not(:focus):not(.open){background:color-mix(in srgb,var(--soft) 80%,var(--sub) 12%)}
 #panel .fbox textarea::placeholder{color:var(--sub)}
-#panel .desc textarea{padding-right:40px}
 #panel .fbox.val{display:flex;align-items:center;gap:6px;height:38px;padding:0 10px 0 12px;background:var(--soft);border-radius:10px;color:var(--sub)}
 #panel .fbox.val small{padding-top:2px;line-height:20px;flex:1;min-width:0;margin:0;max-width:none;text-align:left;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #panel .fbox.val svg{width:16px;height:16px;margin:0;flex:none}
 #panel details.field[open]>summary .val svg{transform:rotate(180deg)}
 #panel details.field>.fmore{margin:8px 0 0 50px}
 #panel .fmore>small{display:block;font-size:13px;color:var(--sub);line-height:1.6}
-.desc .peek{position:absolute;inset:0 40px 0 0;padding:1px 12px 0;font-size:13px;line-height:38px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
-#panel .desc textarea:not(.open){color:transparent;caret-color:transparent}
-.desc:has(textarea.open) .peek{display:none}
 .fields>#textSave{margin:0 0 0 50px}
-.fieldIcon{position:absolute;top:5px;right:6px;width:28px;height:28px;border-radius:8px;color:var(--sub);display:flex;align-items:center;justify-content:center;background:none}
-.fieldIcon svg{width:16px;height:16px}
-.desc .fbox:has(textarea:placeholder-shown) .fieldIcon{display:none}
-#translation.compact small{display:block;font-size:12px;color:var(--sub);margin-top:4px}
-#translation.compact small:empty{display:none}
 header .nameEdit{display:flex;align-items:center;gap:2px;min-width:0;cursor:text}
 #panel header .nameEdit input{height:30px;min-height:0;border:0;outline:none;box-shadow:none;flex:none;display:inline-block;width:auto;max-width:100%;background:none;padding:2px 6px;margin:0;border-radius:8px;font-size:17px;font-weight:700;min-width:2em}
 #panel header .nameEdit input:focus{background:var(--card);outline:none;box-shadow:inset 0 0 0 1.5px var(--accent),0 2px 10px #1a20301f}
@@ -251,7 +242,6 @@ header b>.aichip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .swatches input:focus-visible+span{outline:2px solid var(--accent);outline-offset:4px}
 #panel .fnote{margin:10px 0 0 50px;font-size:12.5px;color:var(--sub);line-height:1.5}
 @supports(-webkit-touch-callout:none){#panel .fbox textarea{font-size:16px}}
-@media(hover:hover){.fieldIcon:hover{background:var(--soft)}}
 /* linked lorebooks */
 .linkHead{display:flex;align-items:center;min-height:32px;gap:8px}.linkHead small{flex:1;min-width:0}
 :is(.linkHead,.bookNote) button{flex:none;min-height:32px;padding:0 6px;font-size:12.5px;font-weight:600;color:var(--accent)}
@@ -273,4 +263,11 @@ header b>.aichip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sw i::after{content:'';position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:transform .15s}.sw[aria-checked=true] i{background:var(--accent)}.sw[aria-checked=true] i::after{transform:translateX(12px)}
 :host([data-dark]) .sw[aria-checked=true] i{background:#5f8fd0}.links .off .bookName>span{opacity:.5}
 .links>div>.main{flex:none;min-height:36px;padding:0 6px;font-size:12px;font-weight:600;color:var(--accent)}.linked .none{padding:10px 0}
+/* rows that open a wide screen */
+.field.wide{width:100%;text-align:left;border-radius:10px;min-height:38px;align-items:center}.field.wide .val{transition:background .15s}
+@media(hover:hover){#panel .field.wide:hover .val{background:var(--card)}}
+#panel textarea.page{margin-top:10px;padding:12px 14px;line-height:1.65;resize:none;overscroll-behavior:contain}
+#panel textarea.page:focus{outline:none;box-shadow:inset 0 0 0 1.5px var(--accent)}
+.auto{margin-top:6px}#bookBox{margin-top:6px}#bookBox .bookName{font-size:14px}#bookBox .books{max-height:min(300px,38dvh)}
+#textSave{margin-top:12px}
 `;

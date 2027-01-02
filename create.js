@@ -12,15 +12,15 @@ export function compose(){
  setScreen('create',header('새 페르소나')+NOTICE+`<div class="hero">${btn('photo','','photo','사진 넣기')}<div><input id="name" value="${esc(d.name)}" placeholder="이름" aria-label="이름" autocomplete="off"></div></div><input type="file" accept="image/jpeg,image/png,image/webp,image/avif" hidden style="display:none">
 <details class="box" id="bookMenu"><summary>로어북<small></small>${icon('chevron-down')}</summary><div></div></details>
 <div class="lab">설명</div><div class="tabs">${btn('byHand','직접 쓰기')}${btn('byAI',icon('sparkles')+'AI로 만들기')}</div><div id="area"></div>`);
- const menu=find('#bookMenu'),sum=()=>{menu.querySelector('small').textContent=d.books.length?d.books[0]+(d.books.length>1?' +'+(d.books.length-1):''):'안 고름';sources()};
+ const menu=find('#bookMenu'),sum=()=>{menu.querySelector('small').textContent=d.books.length?d.books[0]+(d.books.length>1?' +'+(d.books.length-1):''):'선택 안 함';sources()};
  menu.ontoggle=()=>{if(menu.open&&!menu.ready){menu.ready=true;bookPicker(menu.lastElementChild,bookLabels(''),d.books,sum)}};
  find('#name').oninput=e=>d.name=e.target.value;
  find('input[type=file]').onchange=e=>{const f=e.target.files[0];if(f)usePhoto(f).catch(report)};
  photo();area();sum();
- if(d.name||d.text||d.wish)notify('쓰던 내용을 이어서 열었어요.');
+ if(d.name||d.text||d.wish)notify('작성 중이던 내용을 불러왔어요.');
 }
 function photo(){find('.photo').innerHTML=d.url?`<img alt="" src="${d.url}">`:`<span>${icon('camera')}</span>`}
-const usePhoto=file=>frameScreen({title:'얼굴 맞추기',source:file,back:compose,choices:[['이 사진으로 쓰기','key',async frame=>{
+const usePhoto=file=>frameScreen({title:'사진 위치 조정',source:file,back:compose,choices:[['이 사진 사용','key',async frame=>{
  const mine=d, page=S.epoch, ticket=Symbol();
  mine.photoJob=ticket;
  const active=()=>mine===d&&mine.photoJob===ticket&&S.epoch===page&&S.screen==='frame';
@@ -42,7 +42,7 @@ function area(){
  for(const b of S.panel.querySelectorAll('.tabs button'))b.setAttribute('aria-pressed',String((b.dataset.action==='byAI')===d.ai));
  const text=`<textarea id="draft" rows="2" aria-label="설명" placeholder="어떤 사람인지 적어 주세요">${esc(d.text)}</textarea>`,store=btn('save','저장하고 사용','key');
  box.innerHTML=d.ai?`<textarea id="wish" rows="1" aria-label="만들고 싶은 사람" placeholder="예: 북쪽 왕국에서 도망친 기사, 무뚝뚝함">${esc(d.wish)}</textarea><div class="bar"><small id="sources"></small><select id="lang" aria-label="쓰는 언어"><option value="Korean">한국어로</option><option value="English">영어로</option></select></div>`+
-  (written?text+(d.prev!==null?`<div class="bar">${btn('undo',icon('rotate-ccw')+'바로 전 글로','quiet')}</div>`:'')+`<div class="pair">${btn('make',d.made?'다시 뽑기':'만들기','line')}${store}</div>`:btn('make',icon('sparkles')+'만들기','key')):text+store;
+  (written?text+(d.prev!==null?`<div class="bar">${btn('undo',icon('rotate-ccw')+'이전 글로','quiet')}</div>`:'')+`<div class="pair">${btn('make',d.made?'다시 생성':'만들기','line')}${store}</div>`:btn('make',icon('sparkles')+'만들기','key')):text+store;
  const draft=find('#draft'),wish=find('#wish'),lang=find('#lang');
  if(draft){draft.oninput=()=>{d.text=draft.value;grow(draft)};grow(draft)}
  if(wish){wish.oninput=()=>{d.wish=wish.value;grow(wish)};grow(wish)}
@@ -56,7 +56,7 @@ export async function act(a){
  if(S.screen!=='create')return;
  if(a==='photo')find('input[type=file]').click();
  else if(a==='byHand'||a==='byAI'){job?.abort();d.ai=a==='byAI';area()}
- else if(a==='undo'){d.text=d.prev;d.prev=null;area();notify('바로 전 글로 되돌렸어요.')}
+ else if(a==='undo'){d.text=d.prev;d.prev=null;area();notify('이전 글로 되돌렸어요.')}
  else if(a==='make')make().catch(report); // not awaited, so back and close keep working
  else if(a==='save')await store();
 }
@@ -109,7 +109,7 @@ async function store(){
  const button=find('[data-action=save]');button.disabled=true;button.textContent='저장하는 중…';
  try{
   let blob=d.photo;
-  if(!blob){const r=await fetch('/img/user-default.png');if(!r.ok)fail('기본 그림을 불러오지 못했어요. 사진을 넣어 주세요.');blob=await r.blob()}
+  if(!blob){const r=await fetch('/img/user-default.png');if(!r.ok)fail('기본 이미지를 불러오지 못했어요. 사진을 넣어 주세요.');blob=await r.blob()}
   if(mine!==d||turn!==S.epoch||mine.photoJob)return;
   const birth=captureOrigin(mine.books.slice()),id=await create({name,text:mine.text,title:'',position:0,depth:2,role:0,lorebook:link},blob),s=library();
   setExtras(id,extras);s.origins[id]=birth;if(folder)s.locations[id]=folder;s.recent[id]=Date.now();save();

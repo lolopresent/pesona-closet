@@ -23,13 +23,13 @@ export function edit(id){
  const mine={id,chat:key(),initial:source,books:kept?.books.slice()||[]};
  const d=kept||{name:nameOf(id),text:source},labels=bookLabels(id);
  setScreen('edit',header(nameOf(id)+' 복제')+NOTICE+`<label class="lab" for="name">이름</label><input id="name" value="${esc(d.name)}">
-<div class="lab">로어북<small>새 세계관의 책을 고르세요</small></div><div id="books"></div>
+<div class="lab">로어북<small>새 세계관의 로어북을 선택하세요</small></div><div id="books"></div>
 <label class="lab" for="draft">설명</label><textarea id="draft" rows="2">${esc(d.text)}</textarea>${btn('ask',icon('sparkles')+'AI로 새 세계관에 맞추기','line')}
 <div id="proposal"></div><div id="tools">${translationBox()}</div>${btn('save','저장하고 사용','key')}`);
  now=mine;
  find('#translation .bar').insertAdjacentHTML('beforeend',btn('undo',icon('rotate-ccw')+'되돌리기','quiet'));
  bookPicker(find('#books'),labels,now.books,()=>{});
- notify(kept?'고치던 내용을 이어서 열었어요. 되돌리기를 누르면 처음부터예요.':'원본은 그대로 남아요.');
+ notify(kept?'작성 중이던 내용을 불러왔어요. 되돌리기를 누르면 원본으로 돌아가요.':'원본은 그대로 남아요.');
  grow(find('#draft'),170);
  find('#draft').oninput=()=>{grow(find('#draft'));now.proposal=null;clearTranslation();find('#proposal').replaceChildren()};
 }
@@ -143,11 +143,11 @@ function planLines(lines,locks,flags){
 const choices=['이름','외모','성격','말투','나이','직업'];
 function openAsk(){
  const s=settings(),d=dialog('ask','AI로 맞추기');head(d,'AI로 새 세계관에 맞추기');
- d.insertAdjacentHTML('beforeend',`<div class="lab">그대로 둘 것<small>나머지를 새 세계관에 맞춰요</small></div><div class="grid"></div><input id="locks" aria-label="그대로 둘 것 직접 적기" placeholder="직접 적기 (예: 취미, 버릇)">
-<label class="check"><input type="checkbox" id="remember"${s.rememberLocks===true?' checked':''}><span>다음에도 이렇게 고르기</span></label><button type="button" class="line" id="fine">항목마다 정하기${icon('chevron-right')}</button>
-<details id="references"${now.books.length?' open':''}><summary>AI가 읽을 로어북<small></small>${icon('chevron-down')}</summary><select aria-label="로어북"></select><div class="bar"><small id="refState" style="flex:1"></small><button type="button" class="quiet" id="refAll">모두 고르기</button></div><input type="search" id="refFind" placeholder="항목 찾기" hidden><div class="entries"></div></details>
-<label class="lab" for="wish">따로 부탁할 말<small>안 적어도 돼요</small></label><textarea rows="2" id="wish" placeholder="예: 이번엔 처음 만나는 사이로">${esc(s.wish||'')}</textarea>
-<small style="margin-top:10px">고른 AI에게 페르소나 원문, 봇의 설명·성격·상황, 부탁할 말, 체크한 로어북 항목을 보내요. 모델 사용료가 들 수 있어요.</small><small id="feedback" class="bad" role="status"></small>${btn('generate','제안 받기','key')}`);
+ d.insertAdjacentHTML('beforeend',`<div class="lab">유지할 항목<small>나머지를 새 세계관에 맞춰요</small></div><div class="grid"></div><input id="locks" aria-label="유지할 항목 직접 입력" placeholder="직접 입력 (예: 취미, 버릇)">
+<label class="check"><input type="checkbox" id="remember"${s.rememberLocks===true?' checked':''}><span>다음에도 이 설정 사용</span></label><button type="button" class="line" id="fine">항목마다 정하기${icon('chevron-right')}</button>
+<details id="references"${now.books.length?' open':''}><summary>AI가 읽을 로어북<small></small>${icon('chevron-down')}</summary><select aria-label="로어북"></select><div class="bar"><small id="refState" style="flex:1"></small><button type="button" class="quiet" id="refAll">전체 선택</button></div><input type="search" id="refFind" placeholder="항목 찾기" hidden><div class="entries"></div></details>
+<label class="lab" for="wish">추가 요청<small>선택 사항</small></label><textarea rows="2" id="wish" placeholder="예: 이번엔 처음 만나는 사이로">${esc(s.wish||'')}</textarea>
+<small style="margin-top:10px">선택한 AI에게 페르소나 원문, 봇의 설명·성격·상황, 추가 요청, 체크한 로어북 항목을 보내요. 모델 사용료가 들 수 있어요.</small><small id="feedback" class="bad" role="status"></small>${btn('generate','제안 받기','key')}`);
  lockPicker(d);references(d);d.showModal();
 }
 function lockPicker(d){
@@ -175,11 +175,11 @@ function references(d){
  const ctx=context(),box=d.querySelector('#references'),q=s=>box.querySelector(s),pick=q('select'),items=q('.entries'),state=q('#refState'),all=q('#refAll'),search=q('#refFind'),count=q('summary small');
  const names=[...now.books,...[...bookLabels(now.id).keys()].filter(n=>!now.books.includes(n))],chosen=now.refs??=new Map();
  let turn=0,entries=[];
- pick.innerHTML='<option value="" disabled selected>책 고르기</option>'+names.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');
+ pick.innerHTML='<option value="" disabled selected>로어북 선택</option>'+names.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');
  const sum=()=>{
   const chars=[...chosen.values()].reduce((n,x)=>n+x.content.length,0);
-  count.textContent=chosen.size?chosen.size+'개 · '+chars.toLocaleString('ko')+'자':'안 고름';
-  const full=entries.length&&entries.every(e=>chosen.has(e.key));all.textContent=full?'모두 빼기':'모두 고르기';all.hidden=!entries.length;
+  count.textContent=chosen.size?chosen.size+'개 · '+chars.toLocaleString('ko')+'자':'선택 안 함';
+  const full=entries.length&&entries.every(e=>chosen.has(e.key));all.textContent=full?'선택 해제':'전체 선택';all.hidden=!entries.length;
  };
  const draw=()=>{
   const t=search.value.trim().toLowerCase(),hit=entries.filter(e=>!t||(e.title+e.content).toLowerCase().includes(t));
@@ -197,7 +197,7 @@ function references(d){
    const book=await ctx.loadWorldInfo(name);if(n!==turn||!box.isConnected)return;
    for(const [uid,e] of Object.entries(book.entries))if(e&&!e.disable&&typeof e.content==='string'&&e.content.trim())entries.push({key:JSON.stringify([name,uid]),title:String(e.comment||e.key?.[0]||'항목 '+uid),content:e.content});
    state.textContent=entries.length?'참고할 항목을 체크하세요':'쓸 수 있는 항목이 없어요';search.hidden=entries.length<9;draw();sum();
-  }catch{if(n===turn)state.textContent='책을 읽지 못했어요'}
+  }catch{if(n===turn)state.textContent='로어북을 읽지 못했어요'}
  };
  all.onclick=()=>{const full=entries.every(e=>chosen.has(e.key));for(const e of entries)full?chosen.delete(e.key):chosen.set(e.key,e);draw();sum()};
  search.oninput=draw;sum();
@@ -248,7 +248,7 @@ async function generate(){
  if(me.chat!==key())fail('봇이 바뀌었어요. 다시 열어 주세요.');
  s.wish=form.querySelector('#wish').value;save();
  const source=find('#draft').value,lines=source.split('\n'),locks=form.readLocks(),plan=planLines(lines,locks,form.flags);
- if(!plan.editable.length)fail('고칠 수 있는 항목이 없어요. 그대로 둘 것을 줄여 주세요.');
+ if(!plan.editable.length)fail('고칠 수 있는 항목이 없어요. 유지할 항목을 줄여 주세요.');
  const char=ctx.characters[ctx.characterId],data=char?.data||char||{},lore=[...new Set([...(me.refs?.values()||[])].map(e=>e.content))];
  const payload={editableIndices:plan.editable,priorityIndices:plan.force,...(lore.length?{selectedTargetLore:lore}:{}),request:s.wish,protectedFields:locks,character:{name:char?.name,description:data.description,personality:data.personality,scenario:data.scenario},persona:lines.map((text,index)=>({index,text}))};
  const c=new AbortController(),timer=setTimeout(()=>c.abort(),90000),button=form.querySelector('[data-action=generate]');
@@ -275,7 +275,7 @@ async function generate(){
   }
   seen.add(i);changes.push({index:i,prefix:i===f.start?f.prefix:line.match(/^\s*/)[0],text:x.text,on:true,group:f.group,label:f.label});
  }
- if(!changes.length){say('바꿀 내용을 찾지 못했어요. 그대로 둘 것을 줄이거나 로어북 항목을 더 골라 보세요.');return}
+ if(!changes.length){say('바꿀 내용을 찾지 못했어요. 유지할 항목을 줄이거나 로어북 항목을 더 골라 보세요.');return}
  me.undo=source;me.proposal={changes,lines,notes:Array.isArray(result.warnings)?result.warnings.filter(w=>typeof w==='string'&&w.trim()).slice(0,8):[]};form.close();
  find('#proposal').innerHTML=btn('review','제안 다시 보기 · '+changes.length+'곳','line');
  apply();review();
@@ -327,14 +327,14 @@ function review(){
    const r=changeRange(base,plain(f.text));line.replaceChildren();
    if(r.start)add(line,'span',r.start);
    if(r.old)add(line,'span',r.old,'old');
-   if(r.next||!f.text)add(line,'span',f.text?r.next:'(이 줄 지우기)','new');
+   if(r.next||!f.text)add(line,'span',f.text?r.next:'(이 줄 삭제)','new');
    if(r.end)add(line,'span',r.end);
    card.classList.toggle('accepted',f.on);
    card.querySelector('.ko')?.remove();
    if(d.korean&&f.ko?.text===f.text){
     const ko=add(card,'div','','ko');
     if(f.ko.before)add(ko,'span',f.ko.before,'old');
-    add(ko,'span',f.text?f.ko.after:'(이 줄 지우기)','new');
+    add(ko,'span',f.text?f.ko.after:'(이 줄 삭제)','new');
    }
   };
   shows.push({f,draw,before:base,after:()=>plain(f.text)});
@@ -359,7 +359,7 @@ async function translateReview(d,button,state,shows){
   batches.at(-1).push(x);size+=n;
  }
  const job=d.job=new AbortController();d.korean=true;d.onclose=()=>job.abort();
- button.innerHTML=icon('x')+'그만두기';
+ button.innerHTML=icon('x')+'취소';
  try{
   let done=shows.length-todo.length;for(const x of shows)x.draw();
   for(const batch of batches){

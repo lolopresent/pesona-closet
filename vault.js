@@ -135,8 +135,8 @@ const tile=k=>button('replace',`<img alt="" loading="lazy" decoding="async" src=
 const galleryOf=id=>S.screen==='gallery'&&S.active===id?find('.gallery'):null;
 export async function gallery(id){
  S.active=id;
- setScreen('gallery',header(nameOf(id)+' · 사진','back')+NOTICE+`<div class="gallery">${button('frame',`<span><img id="nowPhoto" alt="" src="${esc(thumb(id))}"><i>${icon('scan-face')}</i></span><small>지금 사진</small>`,'now','','지금 사진 얼굴 맞추기')}</div><input type="file" multiple accept="image/jpeg,image/png,image/webp,image/avif" hidden style="display:none"><div class="pair">${button('frame',icon('scan-face')+'얼굴 맞추기','line')}${button('add',icon('image-plus')+'사진 넣기','key')}</div><div class="wipe">${button('manage',icon('trash')+'사진 삭제','line')}</div><div class="pair wiping" hidden>${button('manage','취소','line')}${button('wipe','','key wipeBtn')}</div>`);
- notify('눌러서 바꿔요. 얼굴이 잘리면 「얼굴 맞추기」를 누르세요.');
+ setScreen('gallery',header(nameOf(id)+' · 사진','back')+NOTICE+`<div class="gallery">${button('frame',`<span><img id="nowPhoto" alt="" src="${esc(thumb(id))}"><i>${icon('scan-face')}</i></span><small>지금 사진</small>`,'now','','현재 사진 위치 조정')}</div><input type="file" multiple accept="image/jpeg,image/png,image/webp,image/avif" hidden style="display:none"><div class="pair">${button('frame',icon('scan-face')+'사진 위치 조정','line')}${button('add',icon('image-plus')+'사진 넣기','key')}</div><div class="wipe">${button('manage',icon('trash')+'사진 삭제','line')}</div><div class="pair wiping" hidden>${button('manage','취소','line')}${button('wipe','','key wipeBtn')}</div>`);
+ notify('눌러서 바꿔요. 얼굴이 잘리면 「사진 위치 조정」을 누르세요.');
  find('input[type=file]').onchange=e=>{const files=[...e.target.files];e.target.value='';if(files.length===1)frameNew(id,files[0]);else addFiles(id,files).catch(report)};
  const page=S.epoch,box=find('.gallery'),now=box.firstElementChild;
  const fill=keys=>{
@@ -194,7 +194,7 @@ const addFiles=(id,files)=>touching(id,async()=>{
 /* ---------- framing ---------- */
 function frameNew(id,file){
  const go=use=>frame=>{gallery(id).catch(report);framed(id,{file,frame,use}).catch(report)};
- return frameScreen({title:'얼굴 맞추기',source:file,back:()=>gallery(id).catch(report),choices:[['보관함에만','line',go(false)],['이 사진으로 쓰기','key',go(true)]]});
+ return frameScreen({title:'사진 위치 조정',source:file,back:()=>gallery(id).catch(report),choices:[['보관함에만','line',go(false)],['이 사진 사용','key',go(true)]]});
 }
 // Adjusting the photo in use starts from the uncropped picture whenever we still have it.
 async function frameNow(id){
@@ -204,7 +204,7 @@ async function frameNow(id){
  if(!file)file=old?await fullPhoto(old).catch(()=>null):null;
  if(!file){file=await original(id);from=''}
  if(page!==S.epoch)return;
- await frameScreen({title:'얼굴 맞추기',source:file,start,back:()=>gallery(id).catch(report),choices:[['이대로 쓰기','key',frame=>{gallery(id).catch(report);framed(id,{file,frame,use:true,from,old:saved?old:''}).catch(report)}]]});
+ await frameScreen({title:'사진 위치 조정',source:file,start,back:()=>gallery(id).catch(report),choices:[['이대로 사용','key',frame=>{gallery(id).catch(report);framed(id,{file,frame,use:true,from,old:saved?old:''}).catch(report)}]]});
 }
 const framed=(id,{file,frame,use,from='',old=''})=>touching(id,async()=>{
  notify('사진을 맞추는 중…');
@@ -282,7 +282,7 @@ const picks=box=>[...box.querySelectorAll('[aria-pressed=true]')];
 function wipeCount(box){
  const on=picks(box),now=box.querySelector('.now').getAttribute('aria-pressed')==='true',twin=!!box.querySelector('[data-photo][data-now][aria-pressed=true]'),n=on.length-(now&&twin?1:0),b=find('.wipeBtn');
  b.dataset.n=n;b.disabled=!n;b.innerHTML=icon('trash')+(n?n+'장 삭제':'삭제');
- notify(!n?'지울 사진을 누르세요. 여러 장도 돼요.':now?'지금 사진을 지우면 기본 그림으로 바뀌어요. 되돌릴 수 없어요.':'지우면 되돌릴 수 없어요.');
+ notify(!n?'삭제할 사진을 선택하세요. 여러 장도 가능해요.':now?'현재 사진을 삭제하면 기본 이미지로 바뀌어요. 되돌릴 수 없어요.':'삭제하면 되돌릴 수 없어요.');
 }
 function manage(id){
  const box=find('.gallery'),on=box.classList.toggle('manage');
@@ -307,18 +307,18 @@ const wipe=id=>touching(id,async()=>{
  const box=find('.gallery'),on=picks(box),keys=on.map(b=>b.dataset.photo).filter(Boolean),now=on.some(b=>b.classList.contains('now')),total=Number(find('.wipeBtn').dataset.n);
  if(!on.length)return;
  manage(id);for(const b of on)if(b.dataset.photo)b.remove();
- notify(total+'장 지우는 중…');
+ notify(total+'장 삭제하는 중…');
  const before=faces.get(id)||'';let bad=0;
  if(now){
   show(id,DEFAULT);
   try{
    await jobs.get(id);
-   const r=await fetch(DEFAULT);if(!r.ok)fail('기본 그림을 불러오지 못했어요.');
+   const r=await fetch(DEFAULT);if(!r.ok)fail('기본 이미지를 불러오지 못했어요.');
    await sendPhoto(await r.blob(),id);await markPhoto(id,'default');redraw(id).catch(()=>{});
   }catch(e){
    // Without the default picture in place nothing is removed, so the persona never loses the photo it shows.
    show(id,before);const back=galleryOf(id);if(back)back.insertAdjacentHTML('beforeend',keys.filter(k=>!back.querySelector(`[data-photo="${k}"]`)).map(tile).join(''));
-   fail('사진을 지우지 못했어요. '+(e?.plain?e.message:'연결을 확인하고 다시 눌러 주세요.'));
+   fail('사진을 삭제하지 못했어요. '+(e?.plain?e.message:'연결을 확인하고 다시 눌러 주세요.'));
   }
  }
  const gone=[];
@@ -326,7 +326,7 @@ const wipe=id=>touching(id,async()=>{
   try{await linkPhoto(id,k,'drop');gone.push(k)}
   catch{bad++;const back=galleryOf(id);if(back&&!back.querySelector(`[data-photo="${k}"]`))back.insertAdjacentHTML('beforeend',tile(k))}
  }));
- flash(bad?bad+'장은 지우지 못했어요. 연결을 확인하고 다시 눌러 주세요.':total+'장 지웠어요'+(now?'. 지금은 기본 그림이에요':''));
+ flash(bad?bad+'장은 삭제하지 못했어요. 연결을 확인하고 다시 눌러 주세요.':total+'장 삭제했어요'+(now?'. 지금은 기본 이미지예요':''));
  // The photos are already out of the album; freeing the space goes on behind it and may safely fail.
  discard(gone).catch(e=>console.warn('[persona-closet] 사진 파일 정리를 건너뛰었어요',e));
 });
@@ -400,14 +400,14 @@ export async function remove(id){
  if(!id||blocked.has(id)||leaving.has(id))return;
  if(P.user_avatar===id)fail('먼저 다른 페르소나로 바꿔 주세요.');
  const name=nameOf(id),ctx=context();
- hide(id);flash('「'+name+'」 지우는 중…');
+ hide(id);flash('「'+name+'」 삭제하는 중…');
  try{
   await jobs.get(id);
   await backup(id,'삭제');
   if(P.user_avatar===id)fail('지금 쓰고 있는 페르소나예요.');
   const r=await post('/api/avatars/delete',{avatar:id});if(!r.ok&&r.status!==404)fail('백업은 남아 있어요.');
  }catch(e){
-  unhide(id);fail('「'+name+'」 지우지 못했어요. '+(e?.plain?e.message:'연결을 확인하고 다시 눌러 주세요.'));
+  unhide(id);fail('「'+name+'」 삭제하지 못했어요. '+(e?.plain?e.message:'연결을 확인하고 다시 눌러 주세요.'));
  }
  const p=power();delete p.personas[id];delete p.persona_descriptions[id];if(p.default_persona===id)p.default_persona=null;
  const chat=context().chatMetadata,pinned=chat?.persona===id;if(pinned)delete chat.persona;
@@ -415,13 +415,13 @@ export async function remove(id){
  const event=ctx.eventTypes.PERSONA_DELETED;if(event)await ctx.eventSource.emit(event,{avatarId:id,name});
  if(pinned)await ctx.saveMetadata();
  await syncPersonas();
- flash('「'+name+'」 지웠어요. 설정에서 되살릴 수 있어요');
+ flash('「'+name+'」 삭제했어요. 설정에서 복구할 수 있어요');
 }
 export async function bin(known){
- setScreen('bin',header('되살리기','preferences')+NOTICE);notify('불러오는 중…');
+ setScreen('bin',header('복구','preferences')+NOTICE);notify('불러오는 중…');
  const page=S.epoch,list=known||await allBackups();if(page!==S.epoch)return;
- S.panel.insertAdjacentHTML('beforeend',list.map(x=>`<div class="backup" data-ref="${esc(x.ref)}"><div>${esc(x.name)}<small>${x.kind==='사진'?'사진 바꾸기 전':'지움'} · ${new Date(x.date).toLocaleString('ko',{dateStyle:'medium',timeStyle:'short'})}</small></div>${button('restore','되살리기','line')}${button('purge',icon('trash'),'ic quiet','','백업 완전히 지우기')}</div>`).join(''));
- notify(list.length?'되살리면 새 페르소나로 돌아와요.':'지운 페르소나가 없어요.');
+ S.panel.insertAdjacentHTML('beforeend',list.map(x=>`<div class="backup" data-ref="${esc(x.ref)}"><div>${esc(x.name)}<small>${x.kind==='사진'?'사진 바꾸기 전':'지움'} · ${new Date(x.date).toLocaleString('ko',{dateStyle:'medium',timeStyle:'short'})}</small></div>${button('restore','복구','line')}${button('purge',icon('trash'),'ic quiet','','백업 영구 삭제')}</div>`).join(''));
+ notify(list.length?'복구하면 새 페르소나로 추가돼요.':'삭제한 페르소나가 없어요.');
 }
 async function restore(ref){
  const entry=await io(ref);
@@ -435,7 +435,7 @@ async function restore(ref){
  if(entry.closetOrigin)s.origins[id]=entry.closetOrigin;else delete s.origins[id];
  if(entry.closetParent&&safe(entry.closetParent)&&power().personas[entry.closetParent])s.parents[id]=entry.closetParent;
  if(entry.folder&&s.folders[entry.folder])s.locations[id]=entry.folder;
- s.recent[id]=Date.now();save();openList();flash('「'+entry.name+'」 되살렸어요');
+ s.recent[id]=Date.now();save();openList();flash('「'+entry.name+'」 복구했어요');
 }
 // The record goes first and the list entry last, so a half-finished purge can simply be pressed again.
 // A picture file is deleted only when no other backup still uses it.
@@ -457,6 +457,6 @@ export async function act(a,b,id){
  else if(a==='wipe')wipe(id).catch(report);
  else if(a==='replace'){if(find('.gallery').classList.contains('manage'))pick(b);else choose(id,b.dataset.photo)}
  else if(a==='migrate')await migrate(id);
- else if(a==='restore'){b.disabled=true;notify('되살리는 중…');await restore(ref)}
+ else if(a==='restore'){b.disabled=true;notify('복구하는 중…');await restore(ref)}
  else if(a==='purge'&&armed(b,'완전히'))await purge(ref);
 }
