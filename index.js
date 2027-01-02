@@ -2,7 +2,7 @@
 import * as P from '../../../personas.js';
 import {icon,css} from './ui.js';
 export {P,icon};
-export const VERSION='1.5.1';
+export const VERSION='1.5.2';
 const MEMO='notebook-pen';
 const oneLine=v=>String(v||'').replace(/\s+/g,' ').trim();
 
@@ -1029,7 +1029,7 @@ function installMenu(){
  if(box){
   const el=document.createElement('div');el.id='persona-closet-settings';el.className='extension_container';
   // A plain row in the theme's own font, like the other extensions in the list; tapping it opens the closet.
-  el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header" role="button" tabindex="0" title="페르소나 클로젯 열기"><b>👗 페르소나 클로젯 <small style="font-weight:400;opacity:.6">v${VERSION}</small></b><div class="inline-drawer-icon fa-solid fa-circle-chevron-right"></div></div></div>`;
+  el.innerHTML=`<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header" role="button" tabindex="0" title="페르소나 클로젯 열기"><b>👗 페르소나 클로젯 <small style="font-size:.7em;font-weight:500;opacity:.5;margin-left:4px">v${VERSION}</small></b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div></div>`;
   wire(el.querySelector('.inline-drawer-header'));box.append(el);
  }
  const menu=document.querySelector('#extensionsMenu');
